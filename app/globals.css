@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./article-body.css";
 
 :root {
   --background: #ffffff;

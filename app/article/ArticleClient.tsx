@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/utils/supabase';
 import Link from 'next/link';
 import { articleUrl } from '@/lib/seo';
+import { normalizeArticleBody } from '@/lib/article-body';
 
 interface ArticleClientProps {
   initialArticle: any;
@@ -59,7 +60,6 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
 
   const isAsianLang = ['ko', 'ja', 'zh-CN', 'mn', 'vi'].includes(currentLang);
   const titleFontClass = isAsianLang ? 'font-sans font-black tracking-tight' : 'font-serif font-black';
-  const bodyFontClass = isAsianLang ? 'prose-p:font-sans prose-p:font-medium prose-p:tracking-wide prose-p:leading-relaxed' : 'font-serif leading-loose';
 
   const fetchComments = async () => {
     if (!articleId) return;
@@ -209,7 +209,7 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
 
         {article.image_url && <div className="mb-12 w-full"><img src={article.image_url} alt={displayTitle || article.title} fetchPriority="high" className="w-full h-auto object-cover rounded-sm grayscale-[10%]" /></div>}
 
-        <div className={`prose prose-lg max-w-none text-gray-800 prose-img:rounded-sm prose-a:text-red-700 hover:prose-a:text-red-900 ${bodyFontClass}`} dangerouslySetInnerHTML={{ __html: displayContent }} />
+        <div lang={currentLang} className="cdb-article-body" dangerouslySetInnerHTML={{ __html: normalizeArticleBody(displayContent) }} />
 
         {/* 작성자 프로필 */}
         {(article?.author_image_url || displayAuthorBio) && (
@@ -313,7 +313,6 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
     </div>
   );
 }
-
 
 
 

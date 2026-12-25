@@ -1,0 +1,36 @@
+.cdb-article-body {
+  color: #252525;
+  font: 400 clamp(1.05rem, 1rem + .24vw, 1.2rem)/1.8 Georgia, 'Times New Roman', serif;
+  overflow-wrap: anywhere;
+  display: flow-root;
+}
+.cdb-article-body:is(:lang(ko), :lang(ja), :lang(zh)) {
+  font-family: Arial, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+}
+.cdb-article-body :where(p, ul, ol, figure, blockquote, pre) { margin-block: 0 1.15em; }
+.cdb-article-body :where(h2, h3, h4, h5, h6) {
+  color: #111;
+  margin: 1.45em 0 .5em;
+  line-height: 1.3;
+  font-weight: 700;
+}
+.cdb-article-body h2 { font-size: 1.55em; }
+.cdb-article-body h3 { font-size: 1.3em; }
+.cdb-article-body :where(h4, h5, h6) { font-size: 1.1em; }
+.cdb-article-body ul { list-style: disc; }
+.cdb-article-body ol { list-style: decimal; }
+.cdb-article-body li[data-list='bullet'] { list-style-type: disc; }
+.cdb-article-body :where(ul, ol) { padding-inline-start: 1.6em; }
+.cdb-article-body :where(ul, ol) :where(ul, ol) { margin-block: .25em 0; }
+.cdb-article-body blockquote { border-inline-start: 3px solid #991b1b; padding-inline-start: 1em; color: #454545; }
+.cdb-article-body a { color: #991b1b; text-decoration: underline; text-underline-offset: .14em; }
+.cdb-article-body a:hover { color: #651010; }
+.cdb-article-body img { display: block; max-width: 100%; height: auto; margin: 1em auto; border-radius: .2rem; }
+.cdb-article-body :where(figcaption, caption) { font: .8em/1.55 Arial, sans-serif; color: #525252; text-align: center; }
+.cdb-article-body table { display: block; max-width: 100%; width: max-content; overflow-x: auto; border-collapse: collapse; margin-block: 1em; font-size: .9em; }
+.cdb-article-body :where(th, td) { border: 1px solid #d1d5db; padding: .4em .65em; vertical-align: top; }
+.cdb-article-body th { background: #f3f4f6; font-weight: 700; }
+.cdb-article-body pre { max-width: 100%; overflow-x: auto; padding: .8em; background: #f3f4f6; }
+.cdb-article-body hr { border: 0; border-top: 1px solid #d1d5db; margin-block: 1.35em; }
+.cdb-article-body > :first-child { margin-top: 0; }
+.cdb-article-body > :last-child { margin-bottom: 0; }

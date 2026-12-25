@@ -7,6 +7,9 @@ import Link from 'next/link';
 import { supabase } from '@/utils/supabase';
 import AdSlot from '@/components/AdSlot';
 import { SearchForm, NewsletterForm } from '@/components/HomeForms';
+import HomeStoryCard from '@/components/HomeStoryCard';
+import MoreStories from '@/components/MoreStories';
+import { FIRST_HEADLINE_SLOTS, MORE_HEADLINE_SLOTS, HEADLINE_SLOTS, HOME_CARD_COLUMNS as LIST_COLUMNS, type HeadlinePosition as Position } from '@/lib/headlines';
 import {
   SITE_URL, SITE_NAME, SITE_DESCRIPTION, LOGO_URL,
   type Article, type Ad,
@@ -19,9 +22,6 @@ export const revalidate = 60;
 export const metadata: Metadata = {
   alternates: { canonical: '/' },
 };
-
-const LIST_COLUMNS = 'id, article_no, title, category, image_url, created_at, updated_at, author_name';
-type Position = 'MAIN_HERO' | 'SUB_1' | 'SUB_2' | 'SUB_3' | 'SUB_4' | 'SUB_5' | 'SUB_6';
 
 const formatDate = (s: string) =>
   new Date(s).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Asia/Seoul' }).toUpperCase();
@@ -36,7 +36,8 @@ async function getHomeData() {
   ]);
 
   const articles = (articleRes.data || []) as Article[];
-  const headlineRows = (headlineRes.data || []) as { position: Position; article_id: string | null }[];
+  const headlineRows = ((headlineRes.data || []) as { position: Position; article_id: string | null }[])
+    .filter((row) => HEADLINE_SLOTS.includes(row.position));
 
   // 헤드라인 기사가 최근 60개 밖에 있을 수도 있으므로 따로 조회
   const headlineIds = headlineRows.map((h) => h.article_id).filter((id): id is string => !!id);
@@ -82,7 +83,15 @@ export default async function HomePage() {
     .toUpperCase();
 
   const hero = headlines.MAIN_HERO;
-  const subs = (['SUB_1', 'SUB_2', 'SUB_3', 'SUB_4', 'SUB_5', 'SUB_6'] as const).map((p) => headlines[p]).filter(Boolean) as Article[];
+  const placed = new Set(hero ? [hero.id] : []);
+  const arrange = (slots: readonly Position[]) => slots.flatMap((slot) => {
+    const story = headlines[slot];
+    if (!story || placed.has(story.id)) return [];
+    placed.add(story.id);
+    return [story];
+  });
+  const subs = arrange(FIRST_HEADLINE_SLOTS);
+  const extraHeadlines = arrange(MORE_HEADLINE_SLOTS);
 
   // 구조화 데이터: 언론사 정보 + 1면 기사 목록
   const featured = [hero, ...subs, ...briefing].filter(Boolean) as Article[];
@@ -167,25 +176,13 @@ export default async function HomePage() {
             <AdSlot ad={ads.article_bottom} variant="wide" />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8 mt-4 sm:mt-2">
-              {subs.map((sub) => (
-                <Link key={sub.id} href={articlePath(sub)}>
-                  <article className="group cursor-pointer flex flex-col h-full">
-                    {sub.image_url && (
-                      <div className="relative w-full aspect-[4/3] bg-gray-100 mb-3 sm:mb-4 overflow-hidden rounded">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={sub.image_url} alt={getDisplayText(sub.title)} loading="lazy" className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-700 grayscale-[20%]" />
-                      </div>
-                    )}
-                    <span className="text-red-800 font-bold text-[10px] sm:text-xs tracking-widest mb-2 uppercase">{sub.category}</span>
-                    <h3 className="text-xl sm:text-lg font-bold font-serif leading-snug group-hover:text-red-800 transition-colors">{getDisplayText(sub.title)}</h3>
-                  </article>
-                </Link>
-              ))}
+              {subs.map((sub) => <HomeStoryCard key={sub.id} story={sub} />)}
             </div>
+            <MoreStories pinned={extraHeadlines} excludedIds={[...placed]} initiallyAvailable={extraHeadlines.length > 0 || allListed.some((story) => !placed.has(story.id))} />
           </div>
 
-          <aside className="lg:col-span-4 h-full relative">
-            <div className="px-2 sm:px-0 flex flex-col gap-10 h-full">
+          <aside className="lg:col-span-4 self-start">
+            <div className="px-2 sm:px-0 flex flex-col gap-10">
               <section>
                 <div className="flex justify-between items-end border-b-2 border-black pb-2 mb-4 sm:mb-5">
                   <h2 className="text-base sm:text-lg font-bold tracking-widest uppercase">EXECUTIVE BRIEFING</h2>
@@ -272,7 +269,6 @@ export default async function HomePage() {
     </div>
   );
 }
-
 
 
 
