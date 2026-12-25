@@ -6,13 +6,23 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { supabase } from '@/utils/supabase';
+import { HOME_CARD_COLUMNS } from '@/lib/headlines';
 import {
   SITE_NAME, SITE_URL, type Article,
   getDisplayText, articlePath, articleUrl, firstPublished, jsonLd,
 } from '@/lib/seo';
 
 const PAGE_SIZE = 30;
-const LIST_COLUMNS = 'id, article_no, title, category, image_url, image_alt, created_at, published_at, updated_at, author_name';
+const LIST_COLUMNS_WITH_ALT = `${HOME_CARD_COLUMNS}, image_alt`;
+
+function isMissingImageAlt(error: { code?: string; message?: string } | null) {
+  return !!error && ['42703', 'PGRST204'].includes(error.code || '') && /\bimage_alt\b/i.test(error.message || '');
+}
+
+function newsQueryError(operation: string, error: { code?: string }) {
+  const code = error.code && /^[A-Z0-9]+$/.test(error.code) ? error.code : 'NO_CODE';
+  return new Error(`News query failed (${operation}) [${code}]`);
+}
 
 type SearchParams = Promise<{ category?: string; search?: string; page?: string }>;
 
@@ -58,30 +68,40 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
 async function getArticles(category: string | null, search: string | null, page: number) {
   if (search) {
     const { data, error } = await supabase.rpc('search_articles', { search_term: search });
-    if (error) throw new Error('Unable to search published stories');
+    if (error) throw newsQueryError('search', error);
     // Preserve RPC relevance; read image and publication status from the source table.
     const ids = [...new Set((data || []).map((row: { id: string }) => row.id))] as string[];
     const byId = new Map<string, Article>();
+    let columns = LIST_COLUMNS_WITH_ALT;
     for (let offset = 0; offset < ids.length; offset += 100) {
-      const { data: matches, error: lookupError } = await supabase.from('articles').select(LIST_COLUMNS)
-        .eq('is_published', true).in('id', ids.slice(offset, offset + 100));
-      if (lookupError) throw new Error('Unable to read search results');
-      for (const match of (matches || []) as Article[]) byId.set(match.id, match);
+      const chunk = ids.slice(offset, offset + 100);
+      const lookup = (selectColumns: string) => supabase.from('articles').select(selectColumns)
+        .eq('is_published', true).in('id', chunk).overrideTypes<Article[], { merge: false }>();
+      let result = await lookup(columns);
+      if (columns === LIST_COLUMNS_WITH_ALT && isMissingImageAlt(result.error)) {
+        columns = HOME_CARD_COLUMNS;
+        result = await lookup(columns);
+      }
+      if (result.error) throw newsQueryError('search results', result.error);
+      const matches = result.data;
+      for (const match of matches || []) byId.set(match.id, match);
     }
     const rows = ids.flatMap((id) => byId.get(id) ?? []);
     return { articles: rows, total: rows.length };
   }
 
-  let query = supabase
-    .from('articles')
-    .select(LIST_COLUMNS, { count: 'exact' })
-    .eq('is_published', true)
-    .order('published_at', { ascending: false }).order('id', { ascending: false })
-    .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
-  if (category) query = query.eq('category', category);
-
-  const { data, count } = await query;
-  return { articles: (data || []) as Article[], total: count ?? 0 };
+  const loadArchive = (columns: string) => {
+    const query = supabase.from('articles').select(columns, { count: 'exact' })
+      .eq('is_published', true)
+      .order('published_at', { ascending: false }).order('id', { ascending: false })
+      .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
+    return (category ? query.eq('category', category) : query).overrideTypes<Article[], { merge: false }>();
+  };
+  let result = await loadArchive(LIST_COLUMNS_WITH_ALT);
+  if (isMissingImageAlt(result.error)) result = await loadArchive(HOME_CARD_COLUMNS);
+  if (result.error) throw newsQueryError('archive', result.error);
+  const { data, count } = result;
+  return { articles: data || [], total: count ?? 0 };
 }
 
 export default async function NewsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -186,11 +206,3 @@ export default async function NewsPage({ searchParams }: { searchParams: SearchP
     </div>
   );
 }
-
-
-
-
-
-
-
-
