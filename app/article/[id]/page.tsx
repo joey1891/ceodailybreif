@@ -10,10 +10,13 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { cache } from 'react';
 import { supabase } from '@/utils/supabase';
 import ArticleClient from '../ArticleClient';
+import Link from 'next/link';
+import { listVideos, watchPath } from '@/lib/editorial-videos';
+import { absoluteArticleImage, firstBodyImage, normalizeArticleBody } from '@/lib/article-body';
 import {
-  SITE_URL, SITE_NAME, LOGO_URL, DEFAULT_OG_IMAGE, UUID_RE,
+  SITE_URL, SITE_NAME, LOGO_URL, DEFAULT_OG_IMAGE, UUID_RE, LANG_CODES,
   type Article,
-  getDisplayText, stripHtml, articlePath, articleUrl, storedLanguages, parseHashtags, jsonLd, cleanEmbeddedHtml,
+  getDisplayText, stripHtml, articlePath, articleUrl, storedLanguages, parseHashtags, firstPublished, articleModified, publicHttpsUrl, jsonLd,
 } from '@/lib/seo';
 
 type Params = Promise<{ id: string; slug?: string }>;
@@ -32,17 +35,17 @@ const getArticle = cache(async (id: string): Promise<Article | null> => {
     .maybeSingle();
   if (!data) return null;
   const article = data as Article;
-  // 본문(원문 + 번역본)에 붙어 있는 <html>/<head>/<title> 정리
-  article.content = cleanEmbeddedHtml(article.content);
+  article.content = normalizeArticleBody(article.content);
+  article.image_url = absoluteArticleImage(article.image_url, SITE_URL) || null;
   if (article.translations) {
     for (const t of Object.values(article.translations)) {
-      if (t && typeof t.content === 'string') t.content = cleanEmbeddedHtml(t.content);
+      if (t && typeof t.content === 'string') t.content = normalizeArticleBody(t.content);
     }
   }
   return article;
 });
 
-function localized(article: Article, field: 'title' | 'content' | 'author_name' | 'author_bio', lang: string): string {
+function localized(article: Article, field: 'title' | 'content' | 'author_name' | 'author_bio' | 'image_alt' | 'seo_description', lang: string): string {
   if (lang !== 'en') {
     const v = article.translations?.[lang]?.[field];
     if (typeof v === 'string' && v.trim()) return v;
@@ -51,10 +54,23 @@ function localized(article: Article, field: 'title' | 'content' | 'author_name' 
   return field === 'title' ? getDisplayText(base) : typeof base === 'string' ? base : '';
 }
 
+function articleDescription(article: Article, lang: string, size = 160) {
+  const translationDescription = lang !== 'en' ? article.translations?.[lang]?.seo_description : article.seo_description;
+  if (typeof translationDescription === 'string' && translationDescription.trim()) return stripHtml(translationDescription, size);
+  const content = localized(article, 'content', lang);
+  const paragraphs = [...content.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map((match) => stripHtml(match[1], size)).filter(Boolean);
+  const first = paragraphs.find((paragraph) => paragraph !== localized(article, 'title', lang));
+  return first || stripHtml(content, size) || localized(article, 'title', lang);
+}
+
 function resolveLang(article: Article, requested?: string) {
   const langs = storedLanguages(article);
   const lang = requested && langs.includes(requested) ? requested : 'en';
   return { lang, langs };
+}
+
+function preferredImage(article: Article, lang: string) {
+  return article.image_url || firstBodyImage(localized(article, 'content', lang), articleUrl(article).split('?')[0]);
 }
 
 export async function generateMetadata(
@@ -67,8 +83,8 @@ export async function generateMetadata(
 
   const { lang, langs } = resolveLang(article, requested);
   const title = localized(article, 'title', lang);
-  const description = stripHtml(localized(article, 'content', lang), 160) || title;
-  const image = article.image_url || DEFAULT_OG_IMAGE;
+  const description = articleDescription(article, lang);
+  const image = preferredImage(article, lang) || DEFAULT_OG_IMAGE;
   const keywords = parseHashtags(lang !== 'en' ? article.translations?.[lang]?.hashtags ?? article.hashtags : article.hashtags);
   const authorName = localized(article, 'author_name', lang) || 'Editor-in-Chief';
 
@@ -94,12 +110,12 @@ export async function generateMetadata(
       title,
       description,
       locale: lang === 'zh-CN' ? 'zh_CN' : lang,
-      publishedTime: article.created_at,
-      modifiedTime: article.updated_at || article.created_at,
+      publishedTime: firstPublished(article),
+      modifiedTime: articleModified(article),
       section: article.category,
       authors: [authorName],
       tags: keywords,
-      images: [{ url: image, width: 1200, height: 630, alt: title }],
+      images: [{ url: image, alt: localized(article, 'image_alt', lang) || title }],
     },
     twitter: {
       card: 'summary_large_image',
@@ -137,25 +153,33 @@ export default async function ArticlePage(
   // 요청한 언어가 저장된 번역이 아니면 화면에서는 자동번역(기존 기능)을 쓰고,
   // 검색엔진용 canonical 은 영어 원문을 가리킵니다.
   const { lang } = resolveLang(article, requested);
-  const initialLang = requested || 'en';
+  const initialLang = LANG_CODES.find((code) => code === requested) || 'en';
 
   const title = localized(article, 'title', lang);
   const authorName = localized(article, 'author_name', lang) || 'Editor-in-Chief';
-  const images = [article.image_url, article.author_image_url].filter(Boolean) as string[];
+  const image = preferredImage(article, lang);
   const keywords = parseHashtags(article.hashtags);
   const plainBody = stripHtml(localized(article, 'content', lang), 5000);
+  const authorUrl = publicHttpsUrl(article.author_url);
+  const related = await supabase.from('articles').select('id, article_no, title')
+    .eq('is_published', true).eq('category', article.category).neq('id', article.id)
+    .order('published_at', { ascending: false }).order('id', { ascending: false }).limit(4);
+  const relatedVideos = listVideos().filter((video) => video.relatedArticlePath === articlePath(article));
 
   const structuredData = [
     {
       '@context': 'https://schema.org',
       '@type': 'NewsArticle',
       '@id': `${articleUrl(article, lang)}#article`,
-      mainEntityOfPage: { '@type': 'WebPage', '@id': articleUrl(article, lang) },
+      mainEntityOfPage: {
+        '@type': 'WebPage', '@id': articleUrl(article, lang),
+        ...(image ? { primaryImageOfPage: { '@type': 'ImageObject', url: image } } : {}),
+      },
       headline: title.length > 110 ? title.slice(0, 109) + '…' : title,
-      description: stripHtml(localized(article, 'content', lang), 300),
-      image: images.length ? images : [DEFAULT_OG_IMAGE],
-      datePublished: article.created_at,
-      dateModified: article.updated_at || article.created_at,
+      description: articleDescription(article, lang, 300),
+      ...(image ? { image: [image] } : {}),
+      datePublished: firstPublished(article),
+      dateModified: articleModified(article),
       inLanguage: lang,
       articleSection: article.category,
       keywords: keywords.join(', ') || undefined,
@@ -164,6 +188,7 @@ export default async function ArticlePage(
       author: [{
         '@type': 'Person',
         name: authorName,
+        ...(authorUrl ? { url: authorUrl } : {}),
         ...(article.author_image_url ? { image: article.author_image_url } : {}),
       }],
       publisher: {
@@ -189,13 +214,17 @@ export default async function ArticlePage(
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(structuredData) }} />
       <ArticleClient initialArticle={article} articleId={article.id} initialLang={initialLang} />
+      <nav aria-label="Related coverage" className="mx-auto w-full max-w-3xl border-t border-gray-200 px-4 py-8">
+        <h2 className="font-serif text-2xl font-bold">More in {article.category}</h2>
+        <ul className="my-4 space-y-3">
+          {(related.data || []).map((story) => <li key={story.id}><Link href={articlePath(story)} className="font-semibold underline">{getDisplayText(story.title)}</Link></li>)}
+          {relatedVideos.map((video) => <li key={video.slug}><Link href={watchPath(video)} className="font-semibold underline">Watch: {video.title}</Link></li>)}
+        </ul>
+        <div className="flex flex-wrap gap-4 text-sm font-bold underline"><Link href={`/news?category=${encodeURIComponent(article.category)}`}>{article.category} news</Link><Link href="/news">All news</Link><Link href="/about">About this publication</Link></div>
+      </nav>
     </>
   );
 }
-
-
-
-
 
 
 

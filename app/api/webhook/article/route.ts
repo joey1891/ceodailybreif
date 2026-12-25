@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { timingSafeEqual } from 'node:crypto';
 import { Resend } from 'resend';
 import { createClient } from '@supabase/supabase-js';
@@ -59,6 +60,18 @@ type WebhookPayload = {
   old_record?: ArticleRecord | null;
 };
 
+function refreshPublicListings(payload: WebhookPayload) {
+  if (payload.table !== 'articles') return;
+  const current = payload.record;
+  const previous = payload.old_record;
+  if (!current?.is_published && !previous?.is_published) return;
+  const fields = ['is_published', 'title', 'category', 'content', 'translations', 'image_url', 'image_alt', 'image_caption', 'seo_description', 'author_name', 'author_url', 'published_at'];
+  if (payload.type === 'UPDATE' && previous && current && !fields.some((field) => {
+    return JSON.stringify((current as Record<string, unknown>)[field]) !== JSON.stringify((previous as Record<string, unknown>)[field]);
+  })) return;
+  for (const path of ['/', '/news', '/sitemap.xml', '/news-sitemap.xml']) revalidatePath(path);
+}
+
 function shouldSend(payload: WebhookPayload): boolean {
   if (payload?.table !== 'articles') return false;
   const record = payload.record;
@@ -76,6 +89,7 @@ export async function POST(req: Request) {
 
   try {
     const payload = (await req.json()) as WebhookPayload;
+    refreshPublicListings(payload);
 
     if (!shouldSend(payload)) {
       return NextResponse.json({ message: '발송 대상 이벤트가 아닙니다.' });
@@ -159,7 +173,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }
-
 
 
 

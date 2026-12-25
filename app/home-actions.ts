@@ -10,16 +10,16 @@ export async function loadMoreStories(cursor: StoryCursor | null, skipIds: strin
   if (!Number.isInteger(count) || count < 0 || count > 6 || !Array.isArray(skipIds) ||
       skipIds.length > HEADLINE_SLOTS.length || skipIds.some((id) => typeof id !== 'string' || !UUID_RE.test(id)) ||
       (cursor && (typeof cursor.id !== 'string' || !UUID_RE.test(cursor.id) ||
-        typeof cursor.createdAt !== 'string' || !ISO_TIMESTAMP.test(cursor.createdAt) || !Number.isFinite(Date.parse(cursor.createdAt))))) {
+        typeof cursor.publishedAt !== 'string' || !ISO_TIMESTAMP.test(cursor.publishedAt) || !Number.isFinite(Date.parse(cursor.publishedAt))))) {
     throw new Error('Invalid story page');
   }
 
   let query = supabase.from('articles').select(HOME_CARD_COLUMNS).eq('is_published', true)
-    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(count + 1);
+    .order('published_at', { ascending: false }).order('id', { ascending: false }).limit(count + 1);
   if (skipIds.length) query = query.not('id', 'in', `(${skipIds.join(',')})`);
   if (cursor) {
-    const date = `"${cursor.createdAt}"`;
-    query = query.or(`created_at.lt.${date},and(created_at.eq.${date},id.lt.${cursor.id})`);
+    const date = `"${cursor.publishedAt}"`;
+    query = query.or(`published_at.lt.${date},and(published_at.eq.${date},id.lt.${cursor.id})`);
   }
   const { data, error } = await query;
   if (error) throw new Error('Unable to load published stories');

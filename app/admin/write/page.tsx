@@ -8,6 +8,10 @@ import Link from 'next/link';
 import Cropper from 'react-easy-crop';
 import 'react-quill-new/dist/quill.snow.css';
 import { normalizeArticleBody } from '@/lib/article-body';
+import { publicHttpsUrl, slugify } from '@/lib/seo';
+
+const SEO_FIELDS = ['seo_description', 'image_alt', 'image_caption'] as const;
+type EditorialSeo = Partial<Record<(typeof SEO_FIELDS)[number], string>>;
 
 const ReactQuill = dynamic(
   async () => {
@@ -140,6 +144,8 @@ function WriteArticleForm() {
   const [allowComments, setAllowComments] = useState(true);
 
   const [authorName, setAuthorName] = useState<MultiLangState>(initialTextState);
+  const [authorUrl, setAuthorUrl] = useState('');
+  const [editorialSeo, setEditorialSeo] = useState<Record<string, EditorialSeo>>({});
   const [authorBio, setAuthorBio] = useState<MultiLangState>(initialTextState);
   const [authorImageFile, setAuthorImageFile] = useState<File | null>(null);
   const [authorImagePreview, setAuthorImagePreview] = useState<string | null>(null);
@@ -250,6 +256,13 @@ function WriteArticleForm() {
         setAuthorName(newAuthorName); setAuthorBio(newAuthorBio);
         setCategory(data.category || 'POLITICS'); 
         setImageUrl(data.image_url || '');
+        setAuthorUrl(data.author_url || '');
+        setEditorialSeo(Object.fromEntries(LANGUAGES.map(({ code }) => [code,
+          Object.fromEntries(SEO_FIELDS.map((field) => {
+            const value = code === 'en' ? data[field] : data.translations?.[code]?.[field];
+            return [field, typeof value === 'string' ? value : ''];
+          })),
+        ])));
         setAuthorImageUrl(data.author_image_url || '');
         if (data.allow_comments !== undefined) setAllowComments(data.allow_comments);
 
@@ -333,18 +346,22 @@ function WriteArticleForm() {
   const handleClearSubscribeBanner = (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); setSubscribeBannerFile(null); setSubscribeBannerUrl(''); if (subscribeBannerFileInputRef.current) subscribeBannerFileInputRef.current.value = ''; };
 
   const handleSubmit = async (e: React.FormEvent, isPublished: boolean) => {
-    e.preventDefault(); setIsSubmitting(true);
+    e.preventDefault();
+    const profileUrl = publicHttpsUrl(authorUrl);
+    if (authorUrl.trim() && !profileUrl) { alert('작성자 프로필은 공개 HTTPS 주소를 입력하세요.'); return; }
+    setIsSubmitting(true);
     let finalImageUrl = imageUrl; let finalAuthorImageUrl = authorImageUrl; let finalProfileBannerUrl = profileBannerUrl; let finalSubscribeBannerUrl = subscribeBannerUrl;
 
-    const uploadImage = async (file: File) => {
-      const fileExt = file.name.split('.').pop(); const fileName = `${Math.random()}.${fileExt}`;
+    const uploadImage = async (file: File, label = 'editorial-photo') => {
+      const fileExt = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) : '';
+      const fileName = `${label}-${crypto.randomUUID()}${fileExt ? `.${fileExt}` : ''}`;
       const { error: uploadError } = await supabase.storage.from('article_images').upload(fileName, file);
       if (!uploadError) { const { data } = supabase.storage.from('article_images').getPublicUrl(fileName); return data.publicUrl; } 
       throw uploadError;
     };
 
     try {
-      if (thumbnailFile) finalImageUrl = await uploadImage(thumbnailFile);
+      if (thumbnailFile) finalImageUrl = await uploadImage(thumbnailFile, slugify(title.en, 55) || 'article-cover');
       if (authorImageFile) finalAuthorImageUrl = await uploadImage(authorImageFile);
       if (profileBannerFile) finalProfileBannerUrl = await uploadImage(profileBannerFile);
       if (subscribeBannerFile) finalSubscribeBannerUrl = await uploadImage(subscribeBannerFile);
@@ -356,7 +373,9 @@ function WriteArticleForm() {
         const tTitle = title[lang.code]; const tContent = normalizeArticleBody(content[lang.code]); const tHashtags = hashtags[lang.code] || [];
         const tAuthorName = authorName[lang.code]; const tAuthorBio = authorBio[lang.code];
         if (tTitle || tContent || tHashtags.length > 0 || tAuthorName || tAuthorBio) {
-          translationsData[lang.code] = { title: tTitle, content: tContent, hashtags: tHashtags, author_name: tAuthorName, author_bio: tAuthorBio };
+          translationsData[lang.code] = { title: tTitle, content: tContent, hashtags: tHashtags, author_name: tAuthorName, author_bio: tAuthorBio,
+            ...Object.fromEntries(SEO_FIELDS.flatMap((field) => editorialSeo[lang.code]?.[field]?.trim() ? [[field, editorialSeo[lang.code]?.[field]?.trim()]] : [])),
+          };
         }
       }
     });
@@ -364,6 +383,10 @@ function WriteArticleForm() {
     const articleData = {
       title: title['en'], content: normalizeArticleBody(content['en']), hashtags: JSON.stringify(hashtags['en'] || []), category,
       image_url: finalImageUrl, 
+      image_alt: editorialSeo.en?.image_alt?.trim() || null,
+      image_caption: editorialSeo.en?.image_caption?.trim() || null,
+      seo_description: editorialSeo.en?.seo_description?.trim() || null,
+      author_url: profileUrl || null,
       author_name: authorName['en'] || 'Editor-in-Chief', author_bio: authorBio['en'], author_image_url: finalAuthorImageUrl, 
       allow_comments: allowComments,
       
@@ -472,6 +495,17 @@ function WriteArticleForm() {
                 <input type="text" value={hashtagInput} onChange={(e) => setHashtagInput(e.target.value)} onKeyDown={handleHashtagKeyDown} className="flex-grow outline-none p-1 text-sm min-w-[300px]" />
               </div>
             </div>
+            <fieldset className="space-y-3 rounded border border-gray-200 p-4">
+              <legend className="px-2 font-bold">검색 설명과 사진 정보 ({currentLang.toUpperCase()})</legend>
+              {([{ key: 'seo_description', label: '기사 요약', max: 300 }, { key: 'image_alt', label: '대표 사진 대체 텍스트', max: 200 }, { key: 'image_caption', label: '대표 사진 캡션', max: 300 }] as const).map(({ key, label, max }) => (
+                <label key={key} className="block text-sm font-semibold">{label}
+                  <input type="text" maxLength={max} value={editorialSeo[currentLang]?.[key] || ''} onChange={(e) => setEditorialSeo((prev) => ({ ...prev, [currentLang]: { ...prev[currentLang], [key]: e.target.value } }))} className="mt-1 block w-full rounded border border-gray-300 p-2 font-normal" />
+                </label>
+              ))}
+              <label className="block text-sm font-semibold">작성자 공개 프로필 주소 (모든 언어 공통)
+                <input type="url" value={authorUrl} onChange={(e) => setAuthorUrl(e.target.value)} className="mt-1 block w-full rounded border border-gray-300 p-2 font-normal" />
+              </label>
+            </fieldset>
             <div className="border border-gray-300 rounded">
               <div className="flex bg-gray-50 border-b border-gray-300 overflow-x-auto">
                 <button type="button" onClick={() => {

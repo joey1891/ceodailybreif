@@ -13,8 +13,9 @@ import { FIRST_HEADLINE_SLOTS, MORE_HEADLINE_SLOTS, HEADLINE_SLOTS, HOME_CARD_CO
 import {
   SITE_URL, SITE_NAME, SITE_DESCRIPTION, LOGO_URL,
   type Article, type Ad,
-  getDisplayText, articlePath, articleUrl, jsonLd,
+  getDisplayText, articlePath, articleUrl, firstPublished, jsonLd,
 } from '@/lib/seo';
+import { listVideos } from '@/lib/editorial-videos';
 
 // 60초마다 새로 생성 (ISR). 기사 발행 후 최대 1분 안에 메인에 반영됩니다.
 export const revalidate = 60;
@@ -29,7 +30,7 @@ const formatDate = (s: string) =>
 async function getHomeData() {
   const [headlineRes, articleRes, topRes, categoryRes, adRes] = await Promise.all([
     supabase.from('headlines').select('position, article_id'),
-    supabase.from('articles').select(LIST_COLUMNS).eq('is_published', true).order('created_at', { ascending: false }).limit(60),
+    supabase.from('articles').select(LIST_COLUMNS).eq('is_published', true).order('published_at', { ascending: false }).order('id', { ascending: false }).limit(60),
     supabase.from('articles').select(LIST_COLUMNS).eq('is_published', true).order('view_count', { ascending: false }).limit(6),
     supabase.from('categories').select('id, name').order('sort_order', { ascending: true }),
     supabase.from('ads').select('*'),
@@ -98,6 +99,11 @@ export default async function HomePage() {
   const uniqueFeatured = featured.filter((a, i) => featured.findIndex((b) => b.id === a.id) === i).slice(0, 20);
   const structuredData = [
     {
+      '@context': 'https://schema.org', '@type': 'WebSite', '@id': `${SITE_URL}/#website`,
+      name: SITE_NAME, url: `${SITE_URL}/`, description: SITE_DESCRIPTION,
+      publisher: { '@id': `${SITE_URL}/#organization` },
+    },
+    {
       '@context': 'https://schema.org',
       '@type': 'NewsMediaOrganization',
       '@id': `${SITE_URL}/#organization`,
@@ -105,6 +111,7 @@ export default async function HomePage() {
       url: SITE_URL,
       logo: { '@type': 'ImageObject', url: LOGO_URL },
       description: SITE_DESCRIPTION,
+      subjectOf: { '@id': `${SITE_URL}/about#about` },
     },
     {
       '@context': 'https://schema.org',
@@ -164,7 +171,7 @@ export default async function HomePage() {
                   )}
                   <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2 sm:mb-3">
                     <span className="text-red-800 font-bold text-xs sm:text-sm tracking-widest uppercase">{hero.category}</span>
-                    <time dateTime={hero.created_at} className="text-gray-500 font-bold text-[10px] sm:text-xs uppercase">{formatDate(hero.created_at)}</time>
+                    <time dateTime={firstPublished(hero)} className="text-gray-500 font-bold text-[10px] sm:text-xs uppercase">{formatDate(firstPublished(hero))}</time>
                   </div>
                   <h2 className="text-3xl sm:text-4xl md:text-[2.75rem] font-black font-serif leading-[1.15] mb-3 sm:mb-5 group-hover:text-red-800 break-words">{getDisplayText(hero.title)}</h2>
                 </article>
@@ -250,7 +257,7 @@ export default async function HomePage() {
       {/* --- FOOTER --- */}
       <footer className="bg-gray-50 text-gray-400 py-10 border-t border-gray-200">
         <div className="max-w-7xl mx-auto px-4 flex flex-col lg:flex-row justify-between items-start gap-8">
-          <div className="w-full lg:w-1/3">
+          <div data-nosnippet className="w-full lg:w-1/3">
             <h2 className="text-black font-bold uppercase tracking-widest mb-3">Newsletter</h2>
             <p className="text-sm mb-4">Get the latest intelligence delivered directly to your inbox.</p>
             <NewsletterForm />
@@ -260,7 +267,11 @@ export default async function HomePage() {
               <p className="text-base font-serif font-black text-gray-800 uppercase tracking-tighter">CEO Daily Brief</p>
               <p className="text-xs font-serif italic mt-1">The Global Executive&apos;s Guide to South Korea.</p>
             </div>
-            <div className="shrink-0">
+            <div className="flex flex-col gap-2 text-xs font-bold text-gray-600">
+              <Link href="/about" className="hover:text-black">About CEO Daily Brief</Link>
+              {listVideos().length > 0 && <Link href="/videos" className="hover:text-black">Editorial videos</Link>}
+            </div>
+            <div data-nosnippet className="shrink-0">
               <Link href="/admin" rel="nofollow" className="inline-block bg-gray-200 text-gray-600 px-4 py-2 rounded-md text-[10px] font-bold uppercase">Admin Login</Link>
             </div>
           </div>
@@ -269,7 +280,6 @@ export default async function HomePage() {
     </div>
   );
 }
-
 
 
 

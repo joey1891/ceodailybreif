@@ -3,7 +3,7 @@
 export const SITE_URL = 'https://www.ceodailybrief.com';
 export const SITE_NAME = 'CEO Daily Brief';
 export const SITE_DESCRIPTION =
-  "The Executive's Window into South Korea's Markets, Policy, and Industry Intelligence";
+  'CEO Daily Brief covers South Korean business, markets, public policy, technology and culture with news and analysis for global readers.';
 export const LOGO_URL =
   'https://inpfhtkdghdidkbgtrzj.supabase.co/storage/v1/object/public/article_images/fabicon.jpg';
 export const DEFAULT_OG_IMAGE =
@@ -19,10 +19,15 @@ export type Article = {
   content?: string | null;
   category: string;
   image_url?: string | null;
+  image_alt?: string | null;
+  image_caption?: string | null;
+  seo_description?: string | null;
   author_name?: string | null;
+  author_url?: string | null;
   author_bio?: string | null;
   author_image_url?: string | null;
   created_at: string;
+  published_at?: string | null;
   updated_at?: string | null;
   hashtags?: string | null;
   translations?: Record<string, Record<string, unknown>> | null;
@@ -33,6 +38,20 @@ export type Article = {
   subscribe_banner_alt?: string | null;
   subscribe_banner_visible?: boolean | null;
 };
+
+export const firstPublished = (article: Pick<Article, 'published_at' | 'created_at'>) => article.published_at || article.created_at;
+export const articleModified = (article: Pick<Article, 'published_at' | 'created_at' | 'updated_at'>) => {
+  const published = firstPublished(article);
+  return article.updated_at && Date.parse(article.updated_at) >= Date.parse(published) ? article.updated_at : published;
+};
+
+export function publicHttpsUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined;
+  } catch { return undefined; }
+}
 
 export type Ad = {
   id: number;
@@ -187,8 +206,6 @@ export function cleanEmbeddedHtml(html: string | null | undefined): string {
   s = s.replace(/<\/?(html|body)\b[^>]*>/gi, '');
   return s.trim();
 }
-
-
 
 
 

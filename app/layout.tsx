@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
+import { SITE_DESCRIPTION, SITE_NAME } from '@/lib/seo';
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -16,14 +17,14 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   // 상대 경로(canonical, og:url 등)를 이 도메인 기준 절대 주소로 바꿔 줌
   metadataBase: new URL("https://www.ceodailybrief.com"),
-  title: "CEO Daily Brief",
-  description: "The Executive's Window into South Korea's Markets, Policy, and Industry Intelligence",
+  title: SITE_NAME,
+  description: SITE_DESCRIPTION,
   icons: {
     icon: "https://inpfhtkdghdidkbgtrzj.supabase.co/storage/v1/object/public/article_images/fabicon.jpg",
   },
   openGraph: {
     title: "CEO Daily Brief",
-    description: "The Executive's Window into South Korea's Markets, Policy, and Industry Intelligence",
+    description: SITE_DESCRIPTION,
     url: "https://www.ceodailybrief.com",
     siteName: "CEO Daily Brief",
     type: "website",
@@ -42,32 +43,6 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // JSON-LD 구조화 데이터 추가 (구글 사이트링크 노출 유도용)
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": "WebSite",
-    "name": "CEO Daily Brief",
-    "url": "https://www.ceodailybrief.com/",
-    "description": "The Executive's Window into South Korea's Markets, Policy, and Industry Intelligence",
-    "potentialAction": {
-      "@type": "SearchAction",
-      "target": "https://www.ceodailybrief.com/news?search={search_term_string}",
-      "query-input": "required name=search_term_string"
-    },
-    "hasPart": [
-      {
-        "@type": "WebPage",
-        "name": "News",
-        "url": "https://www.ceodailybrief.com/news"
-      },
-      {
-        "@type": "WebPage",
-        "name": "Subscribe",
-        "url": "https://www.ceodailybrief.com/subscribe"
-      }
-    ]
-  };
-
   return (
     <html
       lang="en"
@@ -84,12 +59,6 @@ export default function RootLayout({
           `}
         </Script>
         
-        {/* JSON-LD Schema Script */}
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-        />
-
         <style dangerouslySetInnerHTML={{__html: `
           .ql-align-center { text-align: center; }
           .ql-align-right { text-align: right; }
@@ -114,7 +83,6 @@ export default function RootLayout({
     </html>
   );
 }
-
 
 
 

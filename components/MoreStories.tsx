@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { loadMoreStories } from '@/app/home-actions';
 import type { StoryCursor } from '@/lib/headlines';
 import type { Article } from '@/lib/seo';
+import { firstPublished } from '@/lib/seo';
 import HomeStoryCard from './HomeStoryCard';
 
 export default function MoreStories({ pinned, excludedIds, initiallyAvailable }: {
@@ -34,7 +35,7 @@ export default function MoreStories({ pinned, excludedIds, initiallyAvailable }:
         ? { stories: [], hasMore: true }
         : await loadMoreStories(cursor, excludedIds, size - nextPinned.length);
       const last = page.stories.at(-1);
-      if (last) setCursor({ createdAt: last.created_at, id: last.id });
+      if (last) setCursor({ publishedAt: firstPublished(last), id: last.id });
       setStories((previous) => [...previous, ...nextPinned, ...page.stories]);
       setPinnedCount(totalPinned);
       setHasMore(page.hasMore);
