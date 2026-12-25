@@ -57,10 +57,19 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
 
 async function getArticles(category: string | null, search: string | null, page: number) {
   if (search) {
-    const { data } = await supabase.rpc('search_articles', { search_term: search });
-    // 혹시 함수가 임시저장 기사까지 돌려주더라도 화면에는 발행 기사만 표시
-    const rows = ((data || []) as (Article & { is_published?: boolean })[]).filter((a) => a.is_published !== false);
-    return { articles: rows as Article[], total: rows.length };
+    const { data, error } = await supabase.rpc('search_articles', { search_term: search });
+    if (error) throw new Error('Unable to search published stories');
+    // Preserve RPC relevance; read image and publication status from the source table.
+    const ids = [...new Set((data || []).map((row: { id: string }) => row.id))] as string[];
+    const byId = new Map<string, Article>();
+    for (let offset = 0; offset < ids.length; offset += 100) {
+      const { data: matches, error: lookupError } = await supabase.from('articles').select(LIST_COLUMNS)
+        .eq('is_published', true).in('id', ids.slice(offset, offset + 100));
+      if (lookupError) throw new Error('Unable to read search results');
+      for (const match of (matches || []) as Article[]) byId.set(match.id, match);
+    }
+    const rows = ids.flatMap((id) => byId.get(id) ?? []);
+    return { articles: rows, total: rows.length };
   }
 
   let query = supabase
@@ -137,14 +146,14 @@ export default async function NewsPage({ searchParams }: { searchParams: SearchP
               const title = getDisplayText(article.title);
               return (
                 <Link key={article.id} href={articlePath(article)}>
-                  <article className="flex flex-col md:flex-row gap-6 group cursor-pointer border-b border-gray-200 pb-10">
+                  <article className={`flex group cursor-pointer border-b border-gray-200 ${search ? 'flex-row-reverse items-start gap-4 pb-6 sm:gap-6' : 'flex-col gap-6 pb-10 md:flex-row'}`}>
                     {article.image_url && (
-                      <div className="w-full md:w-1/3 h-48 bg-gray-200 overflow-hidden flex-shrink-0">
+                      <div className={`shrink-0 overflow-hidden bg-gray-200 ${search ? 'aspect-[4/3] w-24 rounded-md sm:w-40' : 'h-48 w-full md:w-1/3'}`}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={article.image_url} alt={title} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 grayscale-[20%]" />
                       </div>
                     )}
-                    <div className="flex flex-col justify-center">
+                    <div className="flex min-w-0 flex-1 flex-col justify-center break-words">
                       <span className="text-red-800 font-bold text-xs tracking-widest uppercase mb-2">{article.category}</span>
                       <h2 className="text-2xl md:text-3xl font-bold font-serif leading-snug group-hover:text-red-800 transition-colors mb-3">{title}</h2>
                       <div className="text-xs font-bold text-gray-400 mt-4 uppercase">
@@ -177,8 +186,6 @@ export default async function NewsPage({ searchParams }: { searchParams: SearchP
     </div>
   );
 }
-
-
 
 
 

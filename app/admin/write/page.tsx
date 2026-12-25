@@ -7,6 +7,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import Cropper from 'react-easy-crop';
 import 'react-quill-new/dist/quill.snow.css';
+import { normalizeArticleBody } from '@/lib/article-body';
 
 const ReactQuill = dynamic(
   async () => {
@@ -223,7 +224,7 @@ function WriteArticleForm() {
         const newAuthorName = { ...initialTextState }; const newAuthorBio = { ...initialTextState };
 
         newTitle['en'] = safeExtractString(data.title); 
-        newContent['en'] = safeExtractString(data.content);
+        newContent['en'] = normalizeArticleBody(safeExtractString(data.content));
         newAuthorName['en'] = safeExtractString(data.author_name) || 'Editor-in-Chief';
         newAuthorBio['en'] = safeExtractString(data.author_bio);
 
@@ -238,7 +239,7 @@ function WriteArticleForm() {
           Object.keys(data.translations).forEach(lang => {
             if (LANGUAGES.some(l => l.code === lang)) {
               newTitle[lang] = data.translations[lang].title || ''; 
-              newContent[lang] = data.translations[lang].content || ''; 
+              newContent[lang] = normalizeArticleBody(data.translations[lang].content);
               newHashtags[lang] = data.translations[lang].hashtags || [];
               newAuthorName[lang] = data.translations[lang].author_name || ''; 
               newAuthorBio[lang] = data.translations[lang].author_bio || '';
@@ -307,7 +308,7 @@ function WriteArticleForm() {
   };
 
   const modules = useMemo(() => ({
-    toolbar: [ [{ 'header': [1, 2, 3, 4, false] }], ['bold', 'italic', 'underline', 'strike', 'blockquote'], [{ 'color': [] }, { 'background': [] }], [{ 'align': [] }], [{ 'list': 'ordered' }, { 'list': 'bullet' }], ['link', 'image', 'video'], ['clean'] ],
+    toolbar: [ [{ 'header': [2, 3, 4, false] }], ['bold', 'italic', 'underline', 'strike', 'blockquote'], [{ 'align': [] }], [{ 'list': 'ordered' }, { 'list': 'bullet' }], ['link'], ['clean'] ],
   }), []);
 
   const miniModules = useMemo(() => ({
@@ -352,7 +353,7 @@ function WriteArticleForm() {
     const translationsData: any = {};
     LANGUAGES.forEach((lang) => {
       if (lang.code !== 'en') {
-        const tTitle = title[lang.code]; const tContent = content[lang.code]; const tHashtags = hashtags[lang.code] || [];
+        const tTitle = title[lang.code]; const tContent = normalizeArticleBody(content[lang.code]); const tHashtags = hashtags[lang.code] || [];
         const tAuthorName = authorName[lang.code]; const tAuthorBio = authorBio[lang.code];
         if (tTitle || tContent || tHashtags.length > 0 || tAuthorName || tAuthorBio) {
           translationsData[lang.code] = { title: tTitle, content: tContent, hashtags: tHashtags, author_name: tAuthorName, author_bio: tAuthorBio };
@@ -361,7 +362,7 @@ function WriteArticleForm() {
     });
 
     const articleData = {
-      title: title['en'], content: content['en'], hashtags: JSON.stringify(hashtags['en'] || []), category, 
+      title: title['en'], content: normalizeArticleBody(content['en']), hashtags: JSON.stringify(hashtags['en'] || []), category,
       image_url: finalImageUrl, 
       author_name: authorName['en'] || 'Editor-in-Chief', author_bio: authorBio['en'], author_image_url: finalAuthorImageUrl, 
       allow_comments: allowComments,
@@ -473,14 +474,22 @@ function WriteArticleForm() {
             </div>
             <div className="border border-gray-300 rounded">
               <div className="flex bg-gray-50 border-b border-gray-300 overflow-x-auto">
-                <button type="button" onClick={() => setEditorMode('general')} className={`px-6 py-3 text-sm font-bold whitespace-nowrap ${editorMode === 'general' ? 'bg-black text-white' : 'text-gray-600 hover:bg-gray-200'}`}>일반 글쓰기</button>
-                <button type="button" onClick={() => setEditorMode('html')} className={`px-6 py-3 text-sm font-bold whitespace-nowrap ${editorMode === 'html' ? 'bg-black text-white' : 'text-gray-600 hover:bg-gray-200'}`}>HTML 에디터</button>
+                <button type="button" onClick={() => {
+                  if (editorMode !== 'general') setContent((previous) => Object.fromEntries(Object.entries(previous).map(([lang, text]) => [lang, normalizeArticleBody(text)])));
+                  setEditorMode('general');
+                }} className={`px-6 py-3 text-sm font-bold whitespace-nowrap ${editorMode === 'general' ? 'bg-black text-white' : 'text-gray-600 hover:bg-gray-200'}`}>일반 글쓰기</button>
+                <button type="button" onClick={() => setEditorMode('html')} className={`px-6 py-3 text-sm font-bold whitespace-nowrap ${editorMode === 'html' ? 'bg-black text-white' : 'text-gray-600 hover:bg-gray-200'}`}>본문 붙여넣기</button>
                 <button type="button" onClick={() => setEditorMode('preview')} className={`px-6 py-3 text-sm font-bold whitespace-nowrap ${editorMode === 'preview' ? 'bg-black text-white' : 'text-gray-600 hover:bg-gray-200'}`}>미리보기</button>
               </div>
               <div className="bg-white min-h-[400px]">
-                {LANGUAGES.map(lang => (<div key={`editor-${lang.code}`} style={{ display: editorMode === 'general' && currentLang === lang.code ? 'block' : 'none' }}><ReactQuill theme="snow" defaultValue={content[lang.code] || ''} onChange={(val: string, delta: any, source: string) => { if (source === 'user') setContent(prev => ({ ...prev, [lang.code]: val })); }} className="h-96" modules={modules} /></div>))}
-                <div style={{ display: editorMode === 'html' ? 'block' : 'none' }}><textarea value={content[currentLang] || ''} onChange={(e) => setContent(prev => ({ ...prev, [currentLang]: e.target.value }))} className="w-full h-96 p-4 border-none focus:outline-none font-mono text-sm bg-gray-50 text-gray-800" /></div>
-                <div style={{ display: editorMode === 'preview' ? 'block' : 'none' }}><div className="w-full h-96 p-4 overflow-y-auto prose max-w-none" dangerouslySetInnerHTML={{ __html: content[currentLang] || '<p className="text-gray-400">미리볼 내용이 없습니다.</p>' }} /></div>
+                {editorMode === 'general' && <ReactQuill key={currentLang} theme="snow" value={content[currentLang] || ''} onChange={(val: string, _delta: unknown, source: string) => { if (source === 'user') setContent(prev => ({ ...prev, [currentLang]: val })); }} className="h-96" modules={modules} />}
+                {editorMode === 'html' && <div>
+                  <p id="article-paste-help" className="bg-gray-50 p-4 text-sm text-gray-700">텍스트나 HTML 본문을 붙여넣으세요. 빈 줄은 새 문단이 되며, 소제목·목록·인용문 등에 공통 기사 스타일이 적용됩니다. 원본의 색상·글꼴은 사용하지 않습니다. 본문 사진은 공개 이미지 주소가 포함된 HTML로 넣으세요.</p>
+                  <textarea aria-label="기사 본문" aria-describedby="article-paste-help" value={content[currentLang] || ''} onChange={(e) => setContent(prev => ({ ...prev, [currentLang]: e.target.value }))} className="w-full h-96 p-4 font-mono text-sm bg-gray-50 text-gray-800" />
+                </div>}
+                {editorMode === 'preview' && <div className="h-96 overflow-y-auto px-4 py-6">
+                  <div lang={currentLang} className="cdb-article-body mx-auto max-w-3xl" dangerouslySetInnerHTML={{ __html: normalizeArticleBody(content[currentLang]) || '<p>미리볼 내용이 없습니다.</p>' }} />
+                </div>}
               </div>
             </div>
           </div>
@@ -489,6 +498,7 @@ function WriteArticleForm() {
             {/* 썸네일 영역 */}
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">메인 썸네일 이미지</label>
+              <p className="mb-2 text-xs text-gray-600">기사 내용을 대표하는 사진을 선택하세요. 검색엔진에는 작성자 사진이나 광고 대신 이 사진을 대표 이미지로 전달합니다.</p>
               <div className="space-y-4">
                 <div onMouseDownCapture={() => setPasteTarget('thumbnail')} onDragOver={(e) => { e.preventDefault(); setPasteTarget('thumbnail'); }} onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files?.[0]) handleFileSelect(e.dataTransfer.files[0], 'thumbnail'); }} tabIndex={0} className={`relative w-full max-w-md border-2 border-dashed rounded-lg p-6 flex flex-col items-center justify-center min-h-[120px] ${pasteTarget === 'thumbnail' ? 'border-blue-500 bg-blue-50' : 'border-gray-300 bg-gray-50 hover:bg-gray-100'}`}>
                   <input type="file" accept=".jpg, .jpeg, .png, .webp" ref={fileInputRef} onChange={(e) => { if(e.target.files?.[0]) handleFileSelect(e.target.files[0], 'thumbnail'); }} className="hidden" />

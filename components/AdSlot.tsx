@@ -107,11 +107,11 @@ export default function AdSlot({ ad, variant }: { ad: Ad | null | undefined; var
     );
   } else if (variant === 'tall') {
     body = (
-      <div className="flex-1 w-full relative pb-8 min-h-[600px]">
+      <div className="relative h-[600px] w-full shrink-0">
         {youtubeFrame ? (
-          <div className="absolute inset-0 bottom-8 w-full bg-black overflow-hidden rounded">{youtubeFrame}</div>
+          <div className="absolute inset-0 w-full bg-black overflow-hidden rounded">{youtubeFrame}</div>
         ) : ad.image_url ? (
-          <a href={ad.link_url || '#'} target="_blank" rel={linkRel} className="absolute inset-0 bottom-8 block w-full rounded overflow-hidden border border-gray-200">
+          <a href={ad.link_url || '#'} target="_blank" rel={linkRel} className="absolute inset-0 block w-full rounded overflow-hidden border border-gray-200">
             <Media url={ad.image_url} alt={alt} />
             <TextOverlay ad={ad} />
           </a>
@@ -164,7 +164,6 @@ export default function AdSlot({ ad, variant }: { ad: Ad | null | undefined; var
     </>
   );
 }
-
 
 
 
