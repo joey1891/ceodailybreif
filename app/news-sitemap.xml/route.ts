@@ -8,13 +8,16 @@ export const revalidate = 600; // 10분마다 갱신
 
 export async function GET() {
   const since = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('articles')
-    .select('id, article_no, title, created_at, hashtags')
+    .select('id, article_no, title, published_at')
     .eq('is_published', true)
-    .gte('created_at', since)
-    .order('created_at', { ascending: false })
+    .gte('published_at', since)
+    .lte('published_at', new Date().toISOString())
+    .order('published_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(1000);
+  if (error) return new Response('News sitemap temporarily unavailable', { status: 503, headers: { 'Cache-Control': 'no-store' } });
 
   const items = (data || [])
     .map((a) => `  <url>
@@ -24,7 +27,7 @@ export async function GET() {
         <news:name>${xmlSafe(SITE_NAME)}</news:name>
         <news:language>en</news:language>
       </news:publication>
-      <news:publication_date>${new Date(a.created_at).toISOString()}</news:publication_date>
+      <news:publication_date>${new Date(a.published_at).toISOString()}</news:publication_date>
       <news:title>${xmlSafe(getDisplayText(a.title))}</news:title>
     </news:news>
   </url>`)
@@ -38,7 +41,6 @@ ${items}
   return new Response(xml, {
     headers: {
       'Content-Type': 'application/xml; charset=utf-8',
-      'Cache-Control': 'public, max-age=600, s-maxage=600',
     },
   });
 }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/utils/supabase';
 import Link from 'next/link';
-import { articleUrl } from '@/lib/seo';
+import { articleUrl, firstPublished, publicHttpsUrl } from '@/lib/seo';
 import { normalizeArticleBody } from '@/lib/article-body';
 
 interface ArticleClientProps {
@@ -166,6 +166,10 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
   if (!article) return <div className="min-h-screen flex flex-col items-center justify-center bg-[#fcfcfc] text-black"><h1 className="text-2xl mb-4">기사를 찾을 수 없습니다.</h1><Link href="/" className="text-blue-600 underline">홈으로 돌아가기</Link></div>;
 
   const t = uiDict[currentLang] || uiDict['en'];
+  const published = firstPublished(article);
+  const authorUrl = publicHttpsUrl(article.author_url);
+  const leadAlt = getAvailableText(article, 'image_alt', currentLang).text || displayTitle;
+  const leadCaption = getAvailableText(article, 'image_caption', currentLang).text;
 
   return (
     <div className="min-h-screen bg-[#fcfcfc] text-[#111111] font-sans selection:bg-black selection:text-white pb-20">
@@ -183,7 +187,7 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
         <Link href={`/news?category=${encodeURIComponent(article.category)}`} className="text-xs font-bold text-gray-500 uppercase tracking-widest hover:text-black">{article.category}</Link>
       </header>
 
-      <article className="max-w-3xl mx-auto px-4">
+      <article lang={currentLang} className="max-w-3xl mx-auto px-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4 border-b border-gray-100 pb-4">
           <span className="text-red-800 font-bold text-sm tracking-widest uppercase">{article.category}</span>
           <div className="flex items-center gap-3 w-full sm:w-auto">
@@ -201,13 +205,13 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
         <div className="mb-10 w-full flex flex-col items-start">
           <h1 className={`text-4xl md:text-5xl lg:text-6xl leading-[1.15] mb-6 break-words w-full ${titleFontClass}`}>{displayTitle}</h1>
           <div className="flex items-center gap-4 text-sm text-gray-500 font-serif italic border-y border-gray-200 py-3 w-full">
-            <span className="font-bold text-black font-sans uppercase not-italic">By {displayAuthorName}</span>
+            <span className="font-bold text-black font-sans uppercase not-italic">By {authorUrl ? <a className="underline" href={authorUrl}>{displayAuthorName}</a> : displayAuthorName}</span>
             <span>|</span>
-            <span>Published: <time dateTime={article.created_at}>{new Date(article.created_at).toLocaleString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Seoul' })}</time></span>
+            <span>Published: <time dateTime={published}>{new Date(published).toLocaleString(currentLang, { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Seoul' })} KST</time></span>
           </div>
         </div>
 
-        {article.image_url && <div className="mb-12 w-full"><img src={article.image_url} alt={displayTitle || article.title} fetchPriority="high" className="w-full h-auto object-cover rounded-sm grayscale-[10%]" /></div>}
+        {article.image_url && <figure className="mb-12 w-full"><img src={article.image_url} alt={leadAlt} fetchPriority="high" className="w-full h-auto object-cover rounded-sm grayscale-[10%]" />{leadCaption && <figcaption className="mt-2 text-sm text-gray-600">{leadCaption}</figcaption>}</figure>}
 
         <div lang={currentLang} className="cdb-article-body" dangerouslySetInnerHTML={{ __html: normalizeArticleBody(displayContent) }} />
 
@@ -313,7 +317,6 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
     </div>
   );
 }
-
 
 
 

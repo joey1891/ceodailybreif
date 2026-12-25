@@ -28,7 +28,7 @@ export default function ManageHeadlinesPage() {
       const pageSize = 500;
       for (let offset = 0; active; offset += pageSize) {
         const { data, error } = await supabase.from('articles').select('id, title, category').eq('is_published', true)
-          .order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + pageSize - 1);
+          .order('published_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + pageSize - 1);
         if (!active) return;
         if (error) { setMessage(`발행 기사를 불러오지 못했습니다: ${error.message}`); return; }
         choices.push(...(data || []));

@@ -44,12 +44,18 @@ export function absoluteArticleImage(src: unknown, origin: string): string | und
 }
 
 export function firstBodyImage(cleanHtml: string, origin: string): string | undefined {
-  let first: string | undefined;
+  return bodyImageUrls(cleanHtml, origin, 1)[0];
+}
+
+export function bodyImageUrls(cleanHtml: string, origin: string, limit = 20): string[] {
+  const images = new Set<string>();
   sanitizeHtml(cleanHtml, {
     ...bodyOptions,
     onOpenTag(name, attributes) {
-      if (!first && name === 'img') first = absoluteArticleImage(attributes.src, origin);
+      if (name !== 'img' || images.size >= limit) return;
+      const url = absoluteArticleImage(attributes.src, origin);
+      if (url) images.add(url);
     },
   });
-  return first;
+  return [...images];
 }

@@ -8,11 +8,11 @@ import Link from 'next/link';
 import { supabase } from '@/utils/supabase';
 import {
   SITE_NAME, SITE_URL, type Article,
-  getDisplayText, articlePath, articleUrl, jsonLd,
+  getDisplayText, articlePath, articleUrl, firstPublished, jsonLd,
 } from '@/lib/seo';
 
 const PAGE_SIZE = 30;
-const LIST_COLUMNS = 'id, article_no, title, category, image_url, created_at, updated_at, author_name';
+const LIST_COLUMNS = 'id, article_no, title, category, image_url, image_alt, created_at, published_at, updated_at, author_name';
 
 type SearchParams = Promise<{ category?: string; search?: string; page?: string }>;
 
@@ -76,7 +76,7 @@ async function getArticles(category: string | null, search: string | null, page:
     .from('articles')
     .select(LIST_COLUMNS, { count: 'exact' })
     .eq('is_published', true)
-    .order('created_at', { ascending: false })
+    .order('published_at', { ascending: false }).order('id', { ascending: false })
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
   if (category) query = query.eq('category', category);
 
@@ -150,15 +150,15 @@ export default async function NewsPage({ searchParams }: { searchParams: SearchP
                     {article.image_url && (
                       <div className={`shrink-0 overflow-hidden bg-gray-200 ${search ? 'aspect-[4/3] w-24 rounded-md sm:w-40' : 'h-48 w-full md:w-1/3'}`}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={article.image_url} alt={title} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 grayscale-[20%]" />
+                        <img src={article.image_url} alt={article.image_alt || ''} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 grayscale-[20%]" />
                       </div>
                     )}
                     <div className="flex min-w-0 flex-1 flex-col justify-center break-words">
                       <span className="text-red-800 font-bold text-xs tracking-widest uppercase mb-2">{article.category}</span>
                       <h2 className="text-2xl md:text-3xl font-bold font-serif leading-snug group-hover:text-red-800 transition-colors mb-3">{title}</h2>
                       <div className="text-xs font-bold text-gray-400 mt-4 uppercase">
-                        <time dateTime={article.created_at}>
-                          {new Date(article.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Asia/Seoul' })}
+                        <time dateTime={firstPublished(article)}>
+                          {new Date(firstPublished(article)).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Asia/Seoul' })}
                         </time>
                         {' '}| By {article.author_name || 'Editor-in-Chief'}
                       </div>
@@ -186,7 +186,6 @@ export default async function NewsPage({ searchParams }: { searchParams: SearchP
     </div>
   );
 }
-
 
 
 
