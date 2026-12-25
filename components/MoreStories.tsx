@@ -15,14 +15,16 @@ export default function MoreStories({ pinned, excludedIds, initiallyAvailable }:
   const [pinnedCount, setPinnedCount] = useState(0);
   const [hasMore, setHasMore] = useState(initiallyAvailable);
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState('');
+  const [announcement, setAnnouncement] = useState('');
+  const [error, setError] = useState('');
   const busy = useRef(false);
 
   async function addRows() {
     if (busy.current || !hasMore) return;
     busy.current = true;
     setPending(true);
-    setMessage('');
+    setAnnouncement('');
+    setError('');
     // Same 640px breakpoint as the two-column card grid.
     const size = window.matchMedia('(min-width: 640px)').matches ? 6 : 3;
     const nextPinned = pinned.slice(pinnedCount, pinnedCount + size);
@@ -37,9 +39,9 @@ export default function MoreStories({ pinned, excludedIds, initiallyAvailable }:
       setPinnedCount(totalPinned);
       setHasMore(page.hasMore);
       const added = nextPinned.length + page.stories.length;
-      setMessage(added ? `${added} ${added === 1 ? 'story' : 'stories'} added.` : 'No more stories.');
+      setAnnouncement(added ? `${added} ${added === 1 ? 'story' : 'stories'} added.` : 'No more stories.');
     } catch {
-      setMessage('Could not load stories. Select More to try again.');
+      setError('Could not load stories. Select More to try again.');
     } finally {
       setPending(false);
       busy.current = false;
@@ -49,16 +51,17 @@ export default function MoreStories({ pinned, excludedIds, initiallyAvailable }:
   if (!initiallyAvailable) return null;
   return (
     <section aria-label="More stories">
-      <div className="flex flex-col items-center">
+      <div id="more-story-grid" aria-busy={pending} className={stories.length ? 'grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8' : ''}>
+        {stories.map((story) => <HomeStoryCard key={story.id} story={story} />)}
+      </div>
+      <div className={`flex flex-col items-center${stories.length ? ' mt-6 sm:mt-8' : ''}`}>
         {hasMore ? (
           <button type="button" aria-controls="more-story-grid" disabled={pending} onClick={addRows} className="w-full max-w-sm rounded border border-gray-400 bg-white px-5 py-3 text-xs font-bold uppercase tracking-widest hover:border-black hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-4 disabled:opacity-60">
-            {pending ? 'Loading…' : 'More ↓'}
+            {pending ? 'Loading…' : 'More'}
           </button>
         ) : <Link href="/news" className="rounded border border-gray-400 px-5 py-3 text-xs font-bold uppercase tracking-widest hover:border-black">View all news →</Link>}
-        <p role="status" aria-live="polite" className={message ? 'mt-2 text-center text-xs text-gray-600' : 'sr-only'}>{message}</p>
-      </div>
-      <div id="more-story-grid" aria-busy={pending} className={stories.length ? 'mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8' : ''}>
-        {stories.map((story) => <HomeStoryCard key={story.id} story={story} />)}
+        <p role="status" className="sr-only">{announcement}</p>
+        {error && <p role="alert" className="mt-2 text-center text-xs text-gray-700">{error}</p>}
       </div>
     </section>
   );
