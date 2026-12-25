@@ -1,129 +1,127 @@
-// sitemap.xml — 모든 기사(+이미지·배너 이미지·번역본), 카테고리, 메인 배너를 구글에 알립니다.
-
 import type { MetadataRoute } from 'next';
 import { supabase } from '@/utils/supabase';
 import {
-  SITE_URL, type Article, type Ad,
-  articleUrl, storedLanguages, xmlSafe, isVideoFile,
+  absoluteArticleImage,
+  bodyImageUrls,
+  normalizeArticleBody,
+} from '@/lib/article-body';
+import {
+  articleModified,
+  articleUrl,
+  isVideoFile,
+  SITE_URL,
+  storedLanguages,
+  type Article,
+  xmlSafe,
 } from '@/lib/seo';
+import { listVideos, watchPath } from '@/lib/editorial-videos';
 
-export const revalidate = 3600; // 1시간마다 갱신
+export const revalidate = 3600;
 
-const ARTICLE_COLUMNS =
-  'id, article_no, title, created_at, updated_at, image_url, author_image_url, translations, ' +
-  'profile_banner_url, profile_banner_visible, subscribe_banner_url, subscribe_banner_visible';
+function sitemapQueryError(
+  table: 'articles' | 'categories',
+  error: { code?: string; message?: string }
+): Error {
+  const code = error.code?.trim().toUpperCase();
 
-// 구글 사이트맵 한도(5만 URL)를 넘지 않도록 1,000개씩 끝까지 가져오기
-async function getAllPublishedArticles(): Promise<Article[]> {
-  const all: Article[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase
-      .from('articles')
-      .select(ARTICLE_COLUMNS)
-      .eq('is_published', true)
-      .order('created_at', { ascending: false })
-      .range(from, from + 999);
-    if (error || !data || data.length === 0) break;
-    all.push(...(data as unknown as Article[]));
-    if (data.length < 1000 || all.length >= 45000) break;
+  // 원본 메시지 대신 오류 코드와 진단 단서만 로그에 남깁니다.
+  if (!code || !/^[A-Z0-9]+$/.test(code)) {
+    const hint = /fetch failed|failed to fetch/i.test(error.message ?? '')
+      ? '요청 자체가 실패했습니다. Preview의 Supabase 연결을 확인하세요.'
+      : 'Supabase 오류 코드가 없습니다. Preview 연결 설정과 응답을 확인하세요.';
+
+    return new Error(`Sitemap query failed (${table}) [NO_CODE]: ${hint}`);
   }
-  return all;
-}
 
-const safeImages = (urls: (string | null | undefined)[]) =>
-  [...new Set(urls.filter((u): u is string => !!u && /^https?:\/\//.test(u) && !isVideoFile(u)))].map(xmlSafe);
-
-export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [articles, { data: categories }, { data: ads }] = await Promise.all([
-    getAllPublishedArticles(),
-    supabase.from('categories').select('name').order('sort_order', { ascending: true }),
-    supabase.from('ads').select('*'),
-  ]);
-
-  const latest = articles[0]?.updated_at || articles[0]?.created_at || new Date().toISOString();
-  const visibleAds = ((ads || []) as Ad[]).filter((a) => a.is_visible);
-
-  // 메인 화면 배너 이미지 (실제로 메인에 보이는 배너 칸만)
-  //  - 유튜브 배너는 넣지 않습니다. 영상은 유튜브에서 이미 검색 등록되고,
-  //    <video:> 항목은 네이버 서치어드바이저가 "형식 오류"로 거부합니다.
-  const HOME_BANNER_POSITIONS = ['mid', 'bottom', 'article_bottom', 'footer_top'];
-  const home: MetadataRoute.Sitemap[number] = {
-    url: SITE_URL,
-    lastModified: new Date(latest),
-    changeFrequency: 'hourly',
-    priority: 1.0,
-    images: safeImages(
-      visibleAds
-        .filter((a) => !a.is_youtube && HOME_BANNER_POSITIONS.includes(a.position))
-        .map((a) => a.image_url)
-    ),
+  const hints: Record<string, string> = {
+    '42P01': '테이블이 없습니다. 연결된 Supabase 프로젝트를 확인하세요.',
+    '42703': '조회에 필요한 열이 없습니다. SEO 마이그레이션 적용 여부를 확인하세요.',
+    '42501': '읽기 권한이 없습니다. 공개 기사에 대한 익명 조회 권한을 확인하세요.',
+    PGRST204: 'API 스키마 캐시에 필요한 열이 없습니다. 실제 스키마와 마이그레이션을 확인하세요.',
+    PGRST205: 'API에서 테이블을 찾을 수 없습니다. 연결된 프로젝트와 공개 스키마를 확인하세요.',
+    PGRST301: '인증 토큰이 유효하지 않습니다. Preview의 공개 키와 프로젝트 주소를 확인하세요.',
   };
 
-  const staticRoutes: MetadataRoute.Sitemap = [
-    home,
-    { url: `${SITE_URL}/news`, lastModified: new Date(latest), changeFrequency: 'hourly', priority: 0.8 },
-    { url: `${SITE_URL}/subscribe`, changeFrequency: 'monthly', priority: 0.5 },
-  ];
-
-  const categoryRoutes: MetadataRoute.Sitemap = ((categories || []) as { name: string }[]).map((c) => ({
-    url: xmlSafe(`${SITE_URL}/news?category=${encodeURIComponent(c.name)}`),
-    lastModified: new Date(latest),
-    changeFrequency: 'daily',
-    priority: 0.7,
-  }));
-
-  const articleRoutes: MetadataRoute.Sitemap = articles.map((a) => {
-    const entry: MetadataRoute.Sitemap[number] = {
-      url: articleUrl(a),
-      lastModified: new Date(a.updated_at || a.created_at),
-      changeFrequency: 'weekly',
-      priority: 0.9,
-      images: safeImages([
-        a.image_url,
-        a.author_image_url,
-        a.profile_banner_visible !== false ? a.profile_banner_url : null,
-        a.subscribe_banner_visible !== false ? a.subscribe_banner_url : null,
-      ]),
-    };
-    // 번역본 연결(hreflang)은 각 기사 페이지의 <link rel="alternate"> 로 알립니다.
-    // (사이트맵의 <xhtml:link> 는 네이버가 형식 오류로 거부할 수 있어 넣지 않음)
-    return entry;
-  });
-
-  // 번역본이 저장된 언어 주소도 각각 등록
-  const translatedRoutes: MetadataRoute.Sitemap = articles.flatMap((a) =>
-    storedLanguages(a)
-      .filter((code) => code !== 'en')
-      .map((code) => ({
-        url: xmlSafe(articleUrl(a, code)),
-        lastModified: new Date(a.updated_at || a.created_at),
-        changeFrequency: 'weekly' as const,
-        priority: 0.6,
-      }))
+  return new Error(
+    `Sitemap query failed (${table}) [${code}]: ${
+      hints[code] ?? '이 오류 코드를 기준으로 Supabase API 로그를 확인하세요.'
+    }`
   );
-
-  return [...staticRoutes, ...categoryRoutes, ...articleRoutes, ...translatedRoutes];
 }
 
+async function getPublishedArticles(): Promise<Article[]> {
+  const articles: Article[] = [];
+  const batchSize = 200;
+  const maxArticles = 6500;
 
+  for (let from = 0; from < maxArticles; from += batchSize) {
+    const to = Math.min(from + batchSize, maxArticles) - 1;
+    const { data, error } = await supabase
+      .from('articles')
+      .select(
+        'id, article_no, title, created_at, published_at, updated_at, image_url, content, translations'
+      )
+      .eq('is_published', true)
+      .order('published_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to);
 
+    if (error) throw sitemapQueryError('articles', error);
+    if (!data?.length) break;
 
+    articles.push(...(data as unknown as Article[]));
+    if (data.length < to - from + 1) break;
+  }
 
+  return articles;
+}
 
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const [articles, categories] = await Promise.all([
+    getPublishedArticles(),
+    supabase.from('categories').select('name').order('sort_order', {
+      ascending: true,
+    }),
+  ]);
 
+  if (categories.error) {
+    throw sitemapQueryError('categories', categories.error);
+  }
 
+  const videos = listVideos();
+  const entries: MetadataRoute.Sitemap = [
+    { url: `${SITE_URL}/` },
+    { url: `${SITE_URL}/news` },
+    { url: `${SITE_URL}/about` },
+    { url: `${SITE_URL}/subscribe` },
+    ...(videos.length ? [{ url: `${SITE_URL}/videos` }] : []),
+    ...videos.map((video) => ({
+      url: SITE_URL + watchPath(video),
+      lastModified: video.uploadDate,
+    })),
+    ...(categories.data ?? []).map((category) => ({
+      url: `${SITE_URL}/news?category=${encodeURIComponent(category.name)}`,
+    })),
+  ];
 
+  for (const article of articles) {
+    const leadImage = absoluteArticleImage(article.image_url, SITE_URL);
 
+    for (const lang of storedLanguages(article)) {
+      const url = articleUrl(article, lang);
+      const content =
+        lang === 'en' ? article.content : article.translations?.[lang]?.content;
+      const html = normalizeArticleBody(typeof content === 'string' ? content : '');
+      const images = [...new Set([leadImage, ...bodyImageUrls(html, url, 12)])]
+        .filter((src): src is string => Boolean(src) && !isVideoFile(src!));
 
+      entries.push({
+        url: xmlSafe(url),
+        lastModified: articleModified(article),
+        ...(images.length ? { images: images.map(xmlSafe) } : {}),
+      });
+    }
+  }
 
-
-
-
-
-
-
-
-
-
-
-
+  return entries;
+}
