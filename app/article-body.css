@@ -1,36 +1,153 @@
+/*
+ * 기사 본문 표준 서식
+ * 관리자 편집기, 미리보기, 공개 기사 화면이 모두 이 파일을 사용합니다.
+ * 붙여넣은 HTML 안의 <style>은 사용하지 않고, 아래 클래스의 모양으로 고정합니다.
+ */
 .cdb-article-body {
-  color: #252525;
-  font: 400 clamp(1.05rem, 1rem + .24vw, 1.2rem)/1.8 Georgia, 'Times New Roman', serif;
-  overflow-wrap: anywhere;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 36px 28px;
+  background-color: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+  color: #2b2b2b;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 1rem;
+  line-height: 1.85;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   display: flow-root;
 }
-.cdb-article-body:is(:lang(ko), :lang(ja), :lang(zh)) {
-  font-family: Arial, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
-}
-.cdb-article-body :where(p, ul, ol, figure, blockquote, pre) { margin-block: 0 1.15em; }
-.cdb-article-body :where(h2, h3, h4, h5, h6) {
-  color: #111;
-  margin: 1.45em 0 .5em;
-  line-height: 1.3;
+
+/* 기본 문단과 소제목 */
+.cdb-article-body p { margin: 1em 0 22px; font-size: 1.02rem; letter-spacing: -0.01em; color: #333333; }
+.cdb-article-body :is(h2, h3, h4, h5, h6) {
+  margin: 36px 0 16px;
+  color: #111111;
+  font-size: 1.2rem;
   font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
 }
-.cdb-article-body h2 { font-size: 1.55em; }
-.cdb-article-body h3 { font-size: 1.3em; }
-.cdb-article-body :where(h4, h5, h6) { font-size: 1.1em; }
+.cdb-article-body h3 { font-size: 1.1rem; margin-top: 28px; }
+.cdb-article-body :is(h4, h5, h6) { font-size: 1.02rem; margin-top: 24px; }
+
+/* 리드문. 편집기에서 여러 줄로 나뉘어도 밑줄은 마지막 줄에만 표시합니다. */
+.cdb-article-body .lead-text {
+  margin-bottom: 24px;
+  padding-bottom: 18px;
+  border-bottom: 2px solid #1a1a1a;
+  color: #1a1a1a;
+  font-size: 1.08rem;
+  font-weight: 500;
+  line-height: 1.8;
+}
+.cdb-article-body .lead-text:has(+ .lead-text) { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+
+/* 강조 상자 */
+.cdb-article-body :is(.flow-box, .analysis-box) {
+  margin: 32px 0;
+  padding: 20px 18px;
+  background-color: #fdf2f0;
+  border-left: 4px solid #d32f2f;
+  border-radius: 0 8px 8px 0;
+  color: #2c3e50;
+  font-size: 0.96rem;
+  font-weight: 500;
+  line-height: 1.8;
+}
+.cdb-article-body :is(.box-title, .flow-title, .data-source, .analysis-box h3) {
+  display: block;
+  margin: 0 0 8px;
+  color: #d32f2f;
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.cdb-article-body :is(.flow-box, .analysis-box) :is(p, ul, ol) { margin: 0 0 8px; color: inherit; font-size: inherit; }
+.cdb-article-body :is(.flow-box, .analysis-box) > :last-child { margin-bottom: 0; }
+
+/* 문장 강조. 이전 기사의 노랑·파랑 형광펜도 같은 색으로 통일합니다. */
+.cdb-article-body :is(.highlight-red, .highlight, .highlight-blue) {
+  padding: 2px 4px;
+  border-radius: 4px;
+  background-color: rgba(255, 99, 71, 0.22);
+  font-weight: 600;
+}
+
+/* 결론 */
+.cdb-article-body .conclusion {
+  margin: 40px 0 12px;
+  padding-top: 24px;
+  border-top: 1px solid #e1e4e8;
+  color: #111111;
+  font-size: 1.12rem;
+  font-weight: 700;
+  line-height: 1.7;
+  text-align: left;
+}
+.cdb-article-body .conclusion + .conclusion { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* 사진과 영상 */
+.cdb-article-body img { display: block; max-width: 100%; height: auto; margin: 28px auto; border-radius: 8px; }
+.cdb-article-body :is(figure, .article-image-wrapper) { margin: 28px 0; text-align: center; }
+.cdb-article-body figure img { width: 100%; margin: 0; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06); }
+.cdb-article-body .article-image-wrapper img { margin: 0 auto; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1); }
+.cdb-article-body :is(figcaption, .image-caption) { margin: 8px 0 0; color: #666666; font-size: 0.88rem; text-align: center; }
+.cdb-article-body iframe { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; margin: 28px 0; border: 0; border-radius: 8px; }
+
+/* 편집기에서만 보이는 안내 문구 */
+.cdb-article-body[contenteditable] figcaption:is(:empty, :has(> br:only-child))::before { content: "사진 설명을 입력하세요 (선택)"; color: #9ca3af; }
+
+/* 표 */
+.cdb-article-body :is(.table-responsive, .table-container) { width: 100%; margin: 28px 0; overflow-x: auto; }
+.cdb-article-body table { width: 100%; margin: 28px 0; border-collapse: collapse; font-size: 0.92rem; }
+.cdb-article-body :is(.table-responsive, .table-container) table { min-width: 500px; margin: 0; }
+.cdb-article-body :is(th, td) { padding: 10px 12px; border: 1px solid #e0e0e0; text-align: left; vertical-align: middle; word-break: break-word; }
+.cdb-article-body th { background-color: #f8f9fa; color: #222222; font-weight: 700; }
+
+/* 목록, 인용, 링크 */
+.cdb-article-body :is(ul, ol) { margin: 0 0 22px; padding-left: 1.5em; color: #333333; font-size: 1.02rem; }
 .cdb-article-body ul { list-style: disc; }
 .cdb-article-body ol { list-style: decimal; }
+.cdb-article-body li { margin-bottom: 6px; }
 .cdb-article-body li[data-list='bullet'] { list-style-type: disc; }
-.cdb-article-body :where(ul, ol) { padding-inline-start: 1.6em; }
-.cdb-article-body :where(ul, ol) :where(ul, ol) { margin-block: .25em 0; }
-.cdb-article-body blockquote { border-inline-start: 3px solid #991b1b; padding-inline-start: 1em; color: #454545; }
-.cdb-article-body a { color: #991b1b; text-decoration: underline; text-underline-offset: .14em; }
-.cdb-article-body a:hover { color: #651010; }
-.cdb-article-body img { display: block; max-width: 100%; height: auto; margin: 1em auto; border-radius: .2rem; }
-.cdb-article-body :where(figcaption, caption) { font: .8em/1.55 Arial, sans-serif; color: #525252; text-align: center; }
-.cdb-article-body table { display: block; max-width: 100%; width: max-content; overflow-x: auto; border-collapse: collapse; margin-block: 1em; font-size: .9em; }
-.cdb-article-body :where(th, td) { border: 1px solid #d1d5db; padding: .4em .65em; vertical-align: top; }
-.cdb-article-body th { background: #f3f4f6; font-weight: 700; }
-.cdb-article-body pre { max-width: 100%; overflow-x: auto; padding: .8em; background: #f3f4f6; }
-.cdb-article-body hr { border: 0; border-top: 1px solid #d1d5db; margin-block: 1.35em; }
-.cdb-article-body > :first-child { margin-top: 0; }
-.cdb-article-body > :last-child { margin-bottom: 0; }
+.cdb-article-body .flow-list { padding-left: 0; list-style: none; }
+.cdb-article-body .flow-list li { position: relative; padding-left: 18px; }
+.cdb-article-body .flow-list li::before { content: "➔"; position: absolute; left: 0; color: #d32f2f; font-size: 0.85rem; }
+.cdb-article-body .flow-list li:first-child::before { content: "•"; }
+.cdb-article-body blockquote { margin: 28px 0; padding: 4px 0 4px 18px; border-left: 4px solid #d1d5db; color: #495057; }
+.cdb-article-body a { color: #b91c1c; text-decoration: underline; text-underline-offset: 0.14em; }
+.cdb-article-body pre { margin: 0 0 22px; padding: 0.8em; overflow-x: auto; background: #f3f4f6; }
+.cdb-article-body hr { margin: 28px 0; border: 0; border-top: 1px solid #d1d5db; }
+
+/* 이전 기사에서 사용한 머리글과 꼬리글 */
+.cdb-article-body .article-deck { margin-bottom: 28px; padding-bottom: 20px; border-bottom: 2px solid #1a1a1a; color: #495057; font-weight: 600; }
+.cdb-article-body .meta-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #eaeaea;
+  color: #888888;
+  font-size: 0.85rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.cdb-article-body .meta-category { color: #d32f2f; font-weight: 700; }
+.cdb-article-body .hashtags { margin-top: 16px; color: #0056b3; font-size: 0.95rem; font-weight: 500; }
+
+/* 편집기에서 지정한 정렬과 들여쓰기 */
+.cdb-article-body .ql-align-center { text-align: center; }
+.cdb-article-body .ql-align-right { text-align: right; }
+.cdb-article-body .ql-align-justify { text-align: justify; }
+.cdb-article-body .ql-indent-1 { margin-left: 2em; }
+.cdb-article-body .ql-indent-2 { margin-left: 4em; }
+.cdb-article-body .ql-indent-3 { margin-left: 6em; }
+
+.cdb-article-body > :first-child,
+.cdb-article-body > .article-container > :first-child { margin-top: 0; }
+.cdb-article-body > :last-child:not(.conclusion),
+.cdb-article-body > .article-container > :last-child:not(.conclusion) { margin-bottom: 0; }
