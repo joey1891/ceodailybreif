@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/utils/supabase';
 import Link from 'next/link';
+import { TRANSLATION_LANGUAGES, unreviewedLanguages } from '@/lib/translation';
 
 // 💡 카테고리 매핑 테이블 (대시보드와 동일한 스타일 적용)
 const categoryMap: Record<string, { label: string, color: string }> = {
@@ -65,6 +66,8 @@ export default function ManageArticlesPage() {
 
   // 기사 즉시 발행
   const publishArticle = async (id: string) => {
+    const unreviewed = unreviewedLanguages(articles.find((article) => article.id === id)?.translations);
+    if (unreviewed.length) { alert(`검수하지 않은 번역이 있습니다: ${unreviewed.map((lang) => TRANSLATION_LANGUAGES[lang].label).join(', ')}\n'수정'에서 언어별로 검수를 마친 뒤 발행하세요.`); return; }
     if (!window.confirm('이 기사를 즉시 발행하시겠습니까?')) return;
     const { error } = await supabase.from('articles').update({ is_published: true }).eq('id', id);
     if (!error) {
@@ -144,3 +147,8 @@ export default function ManageArticlesPage() {
     </div>
   );
 }
+
+
+
+
+
