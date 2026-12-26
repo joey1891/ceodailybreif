@@ -9,6 +9,8 @@ import Cropper from 'react-easy-crop';
 import 'react-quill-new/dist/quill.snow.css';
 import { normalizeArticleBody } from '@/lib/article-body';
 import ArticleEditor from '@/components/ArticleEditor';
+import TranslatePanel from '@/components/TranslatePanel';
+import { readTranslationMeta, sourceHash, TRANSLATION_LANGUAGES, type ArticleDoc, type LangCode, type TranslationMeta } from '@/lib/translation';
 import { publicHttpsUrl, slugify } from '@/lib/seo';
 
 const SEO_FIELDS = ['seo_description', 'image_alt', 'image_caption'] as const;
@@ -153,7 +155,11 @@ function WriteArticleForm() {
   const searchParams = useSearchParams();
   const editId = searchParams.get('id');
 
-  const [currentLang, setCurrentLang] = useState<string>('en');
+  const [currentLang, setCurrentLang] = useState<LangCode>('en');
+  const [translationMeta, setTranslationMeta] = useState<Partial<Record<LangCode, TranslationMeta>>>({});
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [showSource, setShowSource] = useState(true);
+  const [editorVersion, setEditorVersion] = useState(0);
   const [editorMode, setEditorMode] = useState<'general' | 'html' | 'preview'>('general');
 
   const [title, setTitle] = useState<MultiLangState>(initialTextState);
@@ -266,7 +272,7 @@ function WriteArticleForm() {
 
         if (data.translations) {
           Object.keys(data.translations).forEach(lang => {
-            if (LANGUAGES.some(l => l.code === lang)) {
+            if (lang !== 'en' && LANGUAGES.some(l => l.code === lang)) {
               newTitle[lang] = data.translations[lang].title || ''; 
               newContent[lang] = normalizeArticleBody(data.translations[lang].content);
               newHashtags[lang] = data.translations[lang].hashtags || [];
@@ -275,6 +281,10 @@ function WriteArticleForm() {
             }
           });
         }
+        setTranslationMeta(Object.fromEntries(LANGUAGES.flatMap(({ code }) => {
+          const info = readTranslationMeta(data.translations?.[code]);
+          return info ? [[code, info]] : [];
+        })));
         setTitle(newTitle); setContent(newContent); setHashtags(newHashtags); 
         setAuthorName(newAuthorName); setAuthorBio(newAuthorBio);
         setCategory(data.category || 'POLITICS'); 
@@ -376,11 +386,43 @@ function WriteArticleForm() {
   const handleClearProfileBanner = (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); setProfileBannerFile(null); setProfileBannerUrl(''); if (profileBannerFileInputRef.current) profileBannerFileInputRef.current.value = ''; };
   const handleClearSubscribeBanner = (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); setSubscribeBannerFile(null); setSubscribeBannerUrl(''); if (subscribeBannerFileInputRef.current) subscribeBannerFileInputRef.current.value = ''; };
 
+  const getDoc = (lang: LangCode): ArticleDoc => ({
+    title: title[lang] || '', content: content[lang] || '', hashtags: hashtags[lang] || [],
+    author_name: authorName[lang] || '', author_bio: authorBio[lang] || '',
+    seo_description: editorialSeo[lang]?.seo_description || '', image_alt: editorialSeo[lang]?.image_alt || '', image_caption: editorialSeo[lang]?.image_caption || '',
+  });
+  const applyDoc = (lang: LangCode, doc: ArticleDoc, meta?: TranslationMeta) => {
+    setTitle((prev) => ({ ...prev, [lang]: doc.title })); setContent((prev) => ({ ...prev, [lang]: doc.content }));
+    setHashtags((prev) => ({ ...prev, [lang]: doc.hashtags }));
+    setAuthorName((prev) => ({ ...prev, [lang]: doc.author_name })); setAuthorBio((prev) => ({ ...prev, [lang]: doc.author_bio }));
+    setEditorialSeo((prev) => ({ ...prev, [lang]: { seo_description: doc.seo_description, image_alt: doc.image_alt, image_caption: doc.image_caption } }));
+    setTranslationMeta((prev) => ({ ...prev, [lang]: meta }));
+    setEditorVersion((version) => version + 1);
+  };
+  const sourceHashes: Partial<Record<LangCode, string>> = {};
+  const isStale = (lang: LangCode) => {
+    const info = translationMeta[lang];
+    if (!info) return false;
+    sourceHashes[info.source_lang] ??= sourceHash(getDoc(info.source_lang));
+    return sourceHashes[info.source_lang] !== info.source_hash;
+  };
+  const currentMeta = translationMeta[currentLang];
+  const comparing = Boolean(currentMeta && showSource);
+  const langNames = (langs: LangCode[]) => langs.map((lang) => TRANSLATION_LANGUAGES[lang].label).join(', ');
+
   const handleSubmit = async (e: React.FormEvent, isPublished: boolean) => {
     e.preventDefault();
     const profileUrl = publicHttpsUrl(authorUrl);
     if (authorUrl.trim() && !profileUrl) { alert('작성자 프로필은 공개 HTTPS 주소를 입력하세요.'); return; }
     if (Object.values(content).some((html) => />상자 제목<|내용을 입력하세요/.test(html))) { alert('강조 상자에 안내 문구가 남아 있습니다. 내용을 입력하거나 상자를 삭제하세요.'); return; }
+    if (isPublished) {
+      if (!title.en?.trim() || !normalizeArticleBody(content.en)) { alert('영어는 사이트의 기본 언어입니다. 영어 제목과 본문을 작성하거나 번역한 뒤 발행하세요.'); return; }
+      const translated = Object.keys(translationMeta) as LangCode[];
+      const unreviewed = translated.filter((lang) => translationMeta[lang]?.review_status === 'machine');
+      if (unreviewed.length) { setCurrentLang(unreviewed[0]); alert(`검수하지 않은 번역이 있습니다: ${langNames(unreviewed)}\n각 언어 탭에서 확인하고 '검수 완료'를 누른 뒤 발행하세요.`); return; }
+      const stale = translated.filter(isStale);
+      if (stale.length && !window.confirm(`번역한 뒤 원문이 바뀐 언어가 있습니다: ${langNames(stale)}\n번역문에도 반영했다면 그대로 발행할까요?`)) return;
+    }
     setIsSubmitting(true);
     let finalImageUrl = imageUrl; let finalAuthorImageUrl = authorImageUrl; let finalProfileBannerUrl = profileBannerUrl; let finalSubscribeBannerUrl = subscribeBannerUrl;
 
@@ -404,6 +446,11 @@ function WriteArticleForm() {
             ...Object.fromEntries(SEO_FIELDS.flatMap((field) => editorialSeo[lang.code]?.[field]?.trim() ? [[field, editorialSeo[lang.code]?.[field]?.trim()]] : [])),
           };
         }
+      }
+      // 검수 상태. 영어 본문은 articles 열에 저장되므로 translations.en 에는 이 정보만 들어갑니다.
+      const info = translationMeta[lang.code];
+      if (info && (lang.code === 'en' || translationsData[lang.code])) {
+        translationsData[lang.code] = { ...translationsData[lang.code], ...info, notes: info.review_status === 'machine' ? info.notes : undefined };
       }
     });
 
@@ -454,7 +501,7 @@ function WriteArticleForm() {
   if (isLoading) return <div className="text-center py-20 font-bold text-black">데이터 로딩중...</div>;
 
   return (
-    <div className="max-w-5xl mx-auto bg-gray-50 p-8 min-h-screen relative">
+    <div className={`${comparing ? 'max-w-[1500px]' : 'max-w-5xl'} mx-auto bg-gray-50 p-8 min-h-screen relative`}>
       <div className="bg-white p-8 rounded-lg shadow-sm border border-gray-200">
         <div className="flex justify-between items-center mb-6 pb-4 border-b border-gray-300">
           <h1 className="text-2xl font-bold text-black">새 기사 작성</h1>
@@ -503,13 +550,39 @@ function WriteArticleForm() {
 
           {/* 에디터 탭 및 언어 설정 */}
           <div className="mt-8 pt-4 border-t border-gray-200">
+            <TranslatePanel currentLang={currentLang} getDoc={getDoc} meta={translationMeta} isStale={isStale} onApply={applyDoc} onSourceMoved={setCurrentLang} busy={isTranslating} onBusyChange={setIsTranslating} disabled={isSubmitting || isBodyUploading} />
             <label className="block text-sm font-bold text-blue-600 mb-2">입력 언어 선택 (Author, Title, Tags, Content)</label>
             <nav className="flex space-x-2 overflow-x-auto" aria-label="Tabs">
-              {LANGUAGES.map((lang) => (<button key={lang.code} type="button" disabled={isBodyUploading} onClick={() => setCurrentLang(lang.code)} className={`py-2 px-4 border rounded-t-md font-medium text-sm transition-colors whitespace-nowrap ${currentLang === lang.code ? 'border-gray-300 border-b-transparent bg-white text-black font-bold -mb-px z-10' : 'border-transparent bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>{lang.label}</button>))}
+              {LANGUAGES.map((lang) => (<button key={lang.code} type="button" disabled={isBodyUploading || isTranslating} onClick={() => setCurrentLang(lang.code)} className={`py-2 px-4 border rounded-t-md font-medium text-sm transition-colors whitespace-nowrap ${currentLang === lang.code ? 'border-gray-300 border-b-transparent bg-white text-black font-bold -mb-px z-10' : 'border-transparent bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>{lang.label}{translationMeta[lang.code] && <span className={translationMeta[lang.code]?.review_status === 'machine' ? 'ml-1 text-amber-700' : 'ml-1 text-green-700'}>{translationMeta[lang.code]?.review_status === 'machine' ? '검수 필요' : '검수 완료'}</span>}</button>))}
             </nav>
           </div>
 
-          <div className="border border-gray-300 rounded-b-md rounded-tr-md p-6 bg-white space-y-6">
+          <div className="border border-gray-300 rounded-b-md rounded-tr-md bg-white">
+          {currentMeta && !isTranslating && (
+            <div className={`border-b p-4 text-sm ${currentMeta.review_status === 'machine' ? 'border-amber-200 bg-amber-50' : 'border-green-200 bg-green-50'}`}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="font-bold">{currentMeta.review_status === 'machine' ? `${langNames([currentLang])} 번역 초안입니다. 원문과 비교해 고친 뒤 검수 완료를 누르세요.` : `${langNames([currentLang])} 번역 검수를 마쳤습니다.`}</p>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setShowSource((shown) => !shown)} className="rounded border border-gray-400 bg-white px-3 py-1.5 font-semibold">{showSource ? '원문 숨기기' : '원문과 나란히 보기'}</button>
+                  <button type="button" onClick={() => setTranslationMeta((prev) => ({ ...prev, [currentLang]: { ...currentMeta, review_status: currentMeta.review_status === 'machine' ? 'reviewed' : 'machine' } }))} className={`rounded px-3 py-1.5 font-bold ${currentMeta.review_status === 'machine' ? 'bg-green-700 text-white hover:bg-green-800' : 'border border-gray-400 bg-white'}`}>{currentMeta.review_status === 'machine' ? '검수 완료' : '검수 취소'}</button>
+                </div>
+              </div>
+              {isStale(currentLang) && <p className="mt-2 font-semibold text-red-700">번역한 뒤 원문이 바뀌었습니다. 바뀐 내용을 반영하거나 다시 번역하세요.</p>}
+              {currentMeta.review_status === 'machine' && Boolean(currentMeta.notes?.length) && <div className="mt-3"><p className="font-semibold">꼭 확인할 부분</p><ul className="mt-1 list-disc space-y-1 pl-5">{currentMeta.notes?.map((note, index) => <li key={index}>{note}</li>)}</ul></div>}
+            </div>
+          )}
+          <div className={comparing ? 'grid xl:grid-cols-2' : ''}>
+          {comparing && currentMeta && (
+            <aside aria-label="번역 원문" className="border-b border-gray-200 bg-gray-50 p-6 xl:border-b-0 xl:border-r">
+              <div className="space-y-3 xl:sticky xl:top-4 xl:max-h-[95vh] xl:overflow-y-auto">
+                <p className="text-sm font-bold text-gray-600">원문 ({langNames([currentMeta.source_lang])})</p>
+                <p className="text-lg font-bold">{title[currentMeta.source_lang]}</p>
+                {([['작성자', authorName[currentMeta.source_lang]], ['작성자 소개', authorBio[currentMeta.source_lang]], ['해시태그', (hashtags[currentMeta.source_lang] || []).join(', ')], ['기사 요약', editorialSeo[currentMeta.source_lang]?.seo_description], ['사진 대체 텍스트', editorialSeo[currentMeta.source_lang]?.image_alt], ['사진 캡션', editorialSeo[currentMeta.source_lang]?.image_caption]]).filter(([, text]) => text).map(([name, text]) => <p key={name} className="text-sm"><strong>{name}:</strong> {text}</p>)}
+                <div lang={currentMeta.source_lang} className="cdb-article-body" dangerouslySetInnerHTML={{ __html: normalizeArticleBody(content[currentMeta.source_lang]) }} />
+              </div>
+            </aside>
+          )}
+          <div inert={isTranslating} className={`min-w-0 space-y-6 p-6 ${isTranslating ? 'opacity-50' : ''}`}>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-6 border-b border-gray-100">
               <div><label className="block text-sm font-bold text-gray-700 mb-2">작성자 이름 <span className="text-blue-500 font-normal">[{currentLang.toUpperCase()}]</span></label><input type="text" value={authorName[currentLang] || ''} onChange={(e) => setAuthorName(prev => ({ ...prev, [currentLang]: e.target.value }))} className="w-full border border-gray-300 rounded p-2 focus:outline-none focus:border-black" /></div>
               <div><label className="block text-sm font-bold text-gray-700 mb-2">작성자 소개 (Bio) <span className="text-blue-500 font-normal">[{currentLang.toUpperCase()}]</span></label><textarea value={authorBio[currentLang] || ''} onChange={(e) => setAuthorBio(prev => ({ ...prev, [currentLang]: e.target.value }))} rows={2} className="w-full border border-gray-300 rounded p-2 focus:outline-none focus:border-black resize-none" /></div>
@@ -543,7 +616,7 @@ function WriteArticleForm() {
                 <button type="button" disabled={isBodyUploading} onClick={() => setEditorMode('preview')} className={`px-6 py-3 text-sm font-bold whitespace-nowrap ${editorMode === 'preview' ? 'bg-black text-white' : 'text-gray-600 hover:bg-gray-200'}`}>미리보기</button>
               </div>
               <div className="bg-white min-h-[400px]">
-                {editorMode === 'general' && <ArticleEditor key={currentLang} lang={currentLang} value={content[currentLang] || ''} uploadImage={uploadImage} onUploadingChange={setIsBodyUploading} onChange={(html) => setContent((prev) => ({ ...prev, [currentLang]: html }))} />}
+                {editorMode === 'general' && <ArticleEditor key={`${currentLang}-${editorVersion}`} lang={currentLang} value={content[currentLang] || ''} uploadImage={uploadImage} onUploadingChange={setIsBodyUploading} onChange={(html) => setContent((prev) => ({ ...prev, [currentLang]: html }))} />}
                 {editorMode === 'html' && <div>
                   <div id="article-paste-help" className="space-y-1 bg-gray-50 p-4 text-sm text-gray-700">
                     <p><strong>HTML:</strong> 기사 HTML 전체를 그대로 붙여넣으세요. 리드문, 소제목, 강조 상자, 형광펜, 사진 설명, 표, 결론이 표준 서식으로 표시됩니다.</p>
@@ -557,6 +630,8 @@ function WriteArticleForm() {
                 </div>}
               </div>
             </div>
+          </div>
+          </div>
           </div>
 
           <div className="mt-8 border-t pt-6 space-y-8">
@@ -696,8 +771,8 @@ function WriteArticleForm() {
           </div>
 
           <div className="flex justify-end gap-3 pt-6 border-t border-black">
-            <button type="button" onClick={(e) => handleSubmit(e, false)} disabled={isSubmitting || isBodyUploading} className="px-6 py-2 bg-gray-200 text-gray-800 font-bold rounded hover:bg-gray-300 transition text-sm">임시 저장</button>
-            <button type="button" onClick={(e) => handleSubmit(e, true)} disabled={isSubmitting || isBodyUploading} className="px-6 py-2 bg-black text-white font-bold rounded hover:bg-gray-800 transition text-sm">발행하기</button>
+            <button type="button" onClick={(e) => handleSubmit(e, false)} disabled={isSubmitting || isBodyUploading || isTranslating} className="px-6 py-2 bg-gray-200 text-gray-800 font-bold rounded hover:bg-gray-300 transition text-sm">임시 저장</button>
+            <button type="button" onClick={(e) => handleSubmit(e, true)} disabled={isSubmitting || isBodyUploading || isTranslating} className="px-6 py-2 bg-black text-white font-bold rounded hover:bg-gray-800 transition text-sm">발행하기</button>
           </div>
         </form>
       </div>
@@ -729,3 +804,8 @@ function WriteArticleForm() {
 export default function WriteArticlePage() {
   return <Suspense fallback={<div className="text-center p-10">로딩 중...</div>}><WriteArticleForm /></Suspense>;
 }
+
+
+
+
+
