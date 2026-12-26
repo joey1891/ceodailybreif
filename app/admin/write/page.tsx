@@ -8,6 +8,7 @@ import Link from 'next/link';
 import Cropper from 'react-easy-crop';
 import 'react-quill-new/dist/quill.snow.css';
 import { normalizeArticleBody } from '@/lib/article-body';
+import ArticleEditor from '@/components/ArticleEditor';
 import { publicHttpsUrl, slugify } from '@/lib/seo';
 
 const SEO_FIELDS = ['seo_description', 'image_alt', 'image_caption'] as const;
@@ -21,6 +22,27 @@ const ReactQuill = dynamic(
   },
   { ssr: false, loading: () => <div className="h-96 flex items-center justify-center bg-gray-50 text-gray-500">에디터 로딩중...</div> }
 );
+
+const uploadImage = async (file: File, label = 'editorial-photo') => {
+  const fileExt = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) : '';
+  const fileName = `${label}-${crypto.randomUUID()}${fileExt ? `.${fileExt}` : ''}`;
+  const { error } = await supabase.storage.from('article_images').upload(fileName, file);
+  if (error) throw error;
+  return supabase.storage.from('article_images').getPublicUrl(fileName).data.publicUrl;
+};
+
+// 본문에 직접 들어 있는 사진(data:)은 저장소에 올리고 주소로 바꿉니다.
+const storeInlineImages = async (html: string, uploaded: Map<string, string>) => {
+  const sources = new Set([...html.matchAll(/<img\b[^>]*?\ssrc="(data:image\/[^"]+)"/gi)].map((match) => match[1]));
+  for (const source of sources) {
+    if (!uploaded.has(source)) {
+      const blob = await (await fetch(source)).blob();
+      uploaded.set(source, await uploadImage(new File([blob], `body.${blob.type.split('/')[1]}`, { type: blob.type }), 'article-body'));
+    }
+    html = html.replaceAll(source, uploaded.get(source)!);
+  }
+  return html;
+};
 
 const getCroppedImg = (imageSrc: string, pixelCrop: any, targetWidth: number, targetHeight: number): Promise<File> => {
   return new Promise((resolve, reject) => {
@@ -190,6 +212,7 @@ function WriteArticleForm() {
   const subscribeBannerFileInputRef = useRef<HTMLInputElement>(null);
   
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isBodyUploading, setIsBodyUploading] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   type PasteTarget = 'thumbnail' | 'author' | 'profile_banner' | 'subscribe_banner';
@@ -310,6 +333,18 @@ function WriteArticleForm() {
     }
   };
 
+  // 선택한 사진 칸에 Ctrl+V로 이미지 넣기. 입력창과 본문 편집기의 붙여넣기는 건드리지 않습니다.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      if ((event.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable]')) return;
+      const file = [...(event.clipboardData?.files || [])].find((item) => item.type.startsWith('image/'));
+      if (!file) return;
+      event.preventDefault(); handleFileSelect(file, pasteTarget);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [pasteTarget]);
+
   const handleCropSave = async () => {
     if (!croppedAreaPixels || !cropModal.target) return;
     try {
@@ -319,10 +354,6 @@ function WriteArticleForm() {
       setCropModal({ isOpen: false, imageSrc: '', target: null });
     } catch (e) { alert('이미지 편집 중 오류가 발생했습니다.'); }
   };
-
-  const modules = useMemo(() => ({
-    toolbar: [ [{ 'header': [2, 3, 4, false] }], ['bold', 'italic', 'underline', 'strike', 'blockquote'], [{ 'align': [] }], [{ 'list': 'ordered' }, { 'list': 'bullet' }], ['link'], ['clean'] ],
-  }), []);
 
   const miniModules = useMemo(() => ({
     toolbar: [ [{ 'size': ['small', false, 'large', 'huge'] }], ['bold', 'italic', 'underline', 'strike'], [{ 'color': [] }, { 'background': [] }], [{ 'align': [] }], ['clean'] ],
@@ -349,28 +380,24 @@ function WriteArticleForm() {
     e.preventDefault();
     const profileUrl = publicHttpsUrl(authorUrl);
     if (authorUrl.trim() && !profileUrl) { alert('작성자 프로필은 공개 HTTPS 주소를 입력하세요.'); return; }
+    if (Object.values(content).some((html) => />상자 제목<|내용을 입력하세요/.test(html))) { alert('강조 상자에 안내 문구가 남아 있습니다. 내용을 입력하거나 상자를 삭제하세요.'); return; }
     setIsSubmitting(true);
     let finalImageUrl = imageUrl; let finalAuthorImageUrl = authorImageUrl; let finalProfileBannerUrl = profileBannerUrl; let finalSubscribeBannerUrl = subscribeBannerUrl;
 
-    const uploadImage = async (file: File, label = 'editorial-photo') => {
-      const fileExt = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) : '';
-      const fileName = `${label}-${crypto.randomUUID()}${fileExt ? `.${fileExt}` : ''}`;
-      const { error: uploadError } = await supabase.storage.from('article_images').upload(fileName, file);
-      if (!uploadError) { const { data } = supabase.storage.from('article_images').getPublicUrl(fileName); return data.publicUrl; } 
-      throw uploadError;
-    };
-
+    const finalContent: MultiLangState = {};
     try {
       if (thumbnailFile) finalImageUrl = await uploadImage(thumbnailFile, slugify(title.en, 55) || 'article-cover');
       if (authorImageFile) finalAuthorImageUrl = await uploadImage(authorImageFile);
       if (profileBannerFile) finalProfileBannerUrl = await uploadImage(profileBannerFile);
       if (subscribeBannerFile) finalSubscribeBannerUrl = await uploadImage(subscribeBannerFile);
+      const uploadedInline = new Map<string, string>();
+      for (const { code } of LANGUAGES) finalContent[code] = await storeInlineImages(normalizeArticleBody(content[code]), uploadedInline);
     } catch (err: any) { alert(`업로드 실패: ${err.message}`); setIsSubmitting(false); return; }
 
     const translationsData: any = {};
     LANGUAGES.forEach((lang) => {
       if (lang.code !== 'en') {
-        const tTitle = title[lang.code]; const tContent = normalizeArticleBody(content[lang.code]); const tHashtags = hashtags[lang.code] || [];
+        const tTitle = title[lang.code]; const tContent = finalContent[lang.code]; const tHashtags = hashtags[lang.code] || [];
         const tAuthorName = authorName[lang.code]; const tAuthorBio = authorBio[lang.code];
         if (tTitle || tContent || tHashtags.length > 0 || tAuthorName || tAuthorBio) {
           translationsData[lang.code] = { title: tTitle, content: tContent, hashtags: tHashtags, author_name: tAuthorName, author_bio: tAuthorBio,
@@ -381,7 +408,7 @@ function WriteArticleForm() {
     });
 
     const articleData = {
-      title: title['en'], content: normalizeArticleBody(content['en']), hashtags: JSON.stringify(hashtags['en'] || []), category,
+      title: title['en'], content: finalContent.en, hashtags: JSON.stringify(hashtags['en'] || []), category,
       image_url: finalImageUrl, 
       image_alt: editorialSeo.en?.image_alt?.trim() || null,
       image_caption: editorialSeo.en?.image_caption?.trim() || null,
@@ -478,7 +505,7 @@ function WriteArticleForm() {
           <div className="mt-8 pt-4 border-t border-gray-200">
             <label className="block text-sm font-bold text-blue-600 mb-2">입력 언어 선택 (Author, Title, Tags, Content)</label>
             <nav className="flex space-x-2 overflow-x-auto" aria-label="Tabs">
-              {LANGUAGES.map((lang) => (<button key={lang.code} type="button" onClick={() => setCurrentLang(lang.code)} className={`py-2 px-4 border rounded-t-md font-medium text-sm transition-colors whitespace-nowrap ${currentLang === lang.code ? 'border-gray-300 border-b-transparent bg-white text-black font-bold -mb-px z-10' : 'border-transparent bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>{lang.label}</button>))}
+              {LANGUAGES.map((lang) => (<button key={lang.code} type="button" disabled={isBodyUploading} onClick={() => setCurrentLang(lang.code)} className={`py-2 px-4 border rounded-t-md font-medium text-sm transition-colors whitespace-nowrap ${currentLang === lang.code ? 'border-gray-300 border-b-transparent bg-white text-black font-bold -mb-px z-10' : 'border-transparent bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>{lang.label}</button>))}
             </nav>
           </div>
 
@@ -512,17 +539,21 @@ function WriteArticleForm() {
                   if (editorMode !== 'general') setContent((previous) => Object.fromEntries(Object.entries(previous).map(([lang, text]) => [lang, normalizeArticleBody(text)])));
                   setEditorMode('general');
                 }} className={`px-6 py-3 text-sm font-bold whitespace-nowrap ${editorMode === 'general' ? 'bg-black text-white' : 'text-gray-600 hover:bg-gray-200'}`}>일반 글쓰기</button>
-                <button type="button" onClick={() => setEditorMode('html')} className={`px-6 py-3 text-sm font-bold whitespace-nowrap ${editorMode === 'html' ? 'bg-black text-white' : 'text-gray-600 hover:bg-gray-200'}`}>본문 붙여넣기</button>
-                <button type="button" onClick={() => setEditorMode('preview')} className={`px-6 py-3 text-sm font-bold whitespace-nowrap ${editorMode === 'preview' ? 'bg-black text-white' : 'text-gray-600 hover:bg-gray-200'}`}>미리보기</button>
+                <button type="button" disabled={isBodyUploading} onClick={() => setEditorMode('html')} className={`px-6 py-3 text-sm font-bold whitespace-nowrap ${editorMode === 'html' ? 'bg-black text-white' : 'text-gray-600 hover:bg-gray-200'}`}>HTML 붙여넣기</button>
+                <button type="button" disabled={isBodyUploading} onClick={() => setEditorMode('preview')} className={`px-6 py-3 text-sm font-bold whitespace-nowrap ${editorMode === 'preview' ? 'bg-black text-white' : 'text-gray-600 hover:bg-gray-200'}`}>미리보기</button>
               </div>
               <div className="bg-white min-h-[400px]">
-                {editorMode === 'general' && <ReactQuill key={currentLang} theme="snow" value={content[currentLang] || ''} onChange={(val: string, _delta: unknown, source: string) => { if (source === 'user') setContent(prev => ({ ...prev, [currentLang]: val })); }} className="h-96" modules={modules} />}
+                {editorMode === 'general' && <ArticleEditor key={currentLang} lang={currentLang} value={content[currentLang] || ''} uploadImage={uploadImage} onUploadingChange={setIsBodyUploading} onChange={(html) => setContent((prev) => ({ ...prev, [currentLang]: html }))} />}
                 {editorMode === 'html' && <div>
-                  <p id="article-paste-help" className="bg-gray-50 p-4 text-sm text-gray-700">텍스트나 HTML 본문을 붙여넣으세요. 빈 줄은 새 문단이 되며, 소제목·목록·인용문 등에 공통 기사 스타일이 적용됩니다. 원본의 색상·글꼴은 사용하지 않습니다. 본문 사진은 공개 이미지 주소가 포함된 HTML로 넣으세요.</p>
+                  <div id="article-paste-help" className="space-y-1 bg-gray-50 p-4 text-sm text-gray-700">
+                    <p><strong>HTML:</strong> 기사 HTML 전체를 그대로 붙여넣으세요. 리드문, 소제목, 강조 상자, 형광펜, 사진 설명, 표, 결론이 표준 서식으로 표시됩니다.</p>
+                    <p><strong>일반 글:</strong> 첫 문단은 리드문, 마침표 없는 짧은 한 줄은 소제목, 마지막 문단은 결론이 됩니다. 강조 상자는 줄 앞에 <code>&gt;</code>, 형광펜은 <code>==글자==</code>로 표시하세요.</p>
+                    <p>사진은 ‘일반 글쓰기’의 이미지 버튼으로 넣을 수 있습니다.</p>
+                  </div>
                   <textarea aria-label="기사 본문" aria-describedby="article-paste-help" value={content[currentLang] || ''} onChange={(e) => setContent(prev => ({ ...prev, [currentLang]: e.target.value }))} className="w-full h-96 p-4 font-mono text-sm bg-gray-50 text-gray-800" />
                 </div>}
-                {editorMode === 'preview' && <div className="h-96 overflow-y-auto px-4 py-6">
-                  <div lang={currentLang} className="cdb-article-body mx-auto max-w-3xl" dangerouslySetInnerHTML={{ __html: normalizeArticleBody(content[currentLang]) || '<p>미리볼 내용이 없습니다.</p>' }} />
+                {editorMode === 'preview' && <div className="h-[600px] overflow-y-auto bg-[#fcfcfc] px-4 py-6">
+                  <div lang={currentLang} className="cdb-article-body" dangerouslySetInnerHTML={{ __html: normalizeArticleBody(content[currentLang]) || '<p>미리볼 내용이 없습니다.</p>' }} />
                 </div>}
               </div>
             </div>
@@ -665,8 +696,8 @@ function WriteArticleForm() {
           </div>
 
           <div className="flex justify-end gap-3 pt-6 border-t border-black">
-            <button type="button" onClick={(e) => handleSubmit(e, false)} disabled={isSubmitting} className="px-6 py-2 bg-gray-200 text-gray-800 font-bold rounded hover:bg-gray-300 transition text-sm">임시 저장</button>
-            <button type="button" onClick={(e) => handleSubmit(e, true)} disabled={isSubmitting} className="px-6 py-2 bg-black text-white font-bold rounded hover:bg-gray-800 transition text-sm">발행하기</button>
+            <button type="button" onClick={(e) => handleSubmit(e, false)} disabled={isSubmitting || isBodyUploading} className="px-6 py-2 bg-gray-200 text-gray-800 font-bold rounded hover:bg-gray-300 transition text-sm">임시 저장</button>
+            <button type="button" onClick={(e) => handleSubmit(e, true)} disabled={isSubmitting || isBodyUploading} className="px-6 py-2 bg-black text-white font-bold rounded hover:bg-gray-800 transition text-sm">발행하기</button>
           </div>
         </form>
       </div>
