@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   title: SITE_NAME,
   description: SITE_DESCRIPTION,
   icons: {
-    icon: "https://inpfhtkdghdidkbgtrzj.supabase.co/storage/v1/object/public/article_images/fabicon.jpg",
+    icon: "https://inpfhtkdghdidkbgtrzj.supabase.co/storage/v1/object/public/logo/image.png",
   },
   openGraph: {
     title: "CEO Daily Brief",
