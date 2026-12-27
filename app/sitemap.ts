@@ -102,6 +102,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/news` },
     ...[...archivePaths].map((path) => ({ url: SITE_URL + path })),
     { url: `${SITE_URL}/about` },
+    { url: `${SITE_URL}/site-information` },
     { url: `${SITE_URL}/subscribe` },
     ...(videos.length ? [{ url: `${SITE_URL}/videos` }] : []),
     ...videos.map((video) => ({
