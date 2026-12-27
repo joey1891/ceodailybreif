@@ -20,8 +20,24 @@ import { listVideos } from '@/lib/editorial-videos';
 // 60초마다 새로 생성 (ISR). 기사 발행 후 최대 1분 안에 메인에 반영됩니다.
 export const revalidate = 60;
 
+const homeImage = {
+  '@type': 'ImageObject',
+  url: 'https://inpfhtkdghdidkbgtrzj.supabase.co/storage/v1/object/public/article_images/channels4_profile.jpg',
+  width: 600,
+  height: 600,
+};
+
 export const metadata: Metadata = {
   alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    title: SITE_NAME,
+    description: SITE_DESCRIPTION,
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    images: [{ url: homeImage.url, width: homeImage.width, height: homeImage.height, alt: 'CEO Daily Brief (CDB)' }],
+  },
+  robots: { 'max-image-preview': 'large' },
 };
 
 const formatDate = (s: string) =>
@@ -102,6 +118,12 @@ export default async function HomePage() {
       '@context': 'https://schema.org', '@type': 'WebSite', '@id': `${SITE_URL}/#website`,
       name: SITE_NAME, url: `${SITE_URL}/`, description: SITE_DESCRIPTION,
       publisher: { '@id': `${SITE_URL}/#organization` },
+    },
+    {
+      '@context': 'https://schema.org', '@type': 'WebPage', '@id': `${SITE_URL}/#webpage`,
+      url: `${SITE_URL}/`, name: SITE_NAME,
+      isPartOf: { '@id': `${SITE_URL}/#website` },
+      primaryImageOfPage: homeImage,
     },
     {
       '@context': 'https://schema.org',
@@ -290,3 +312,10 @@ export default async function HomePage() {
     </div>
   );
 }
+
+
+
+
+
+
+
