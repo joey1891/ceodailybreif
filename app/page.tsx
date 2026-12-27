@@ -288,10 +288,10 @@ export default async function HomePage() {
       <AdSlot ad={ads.footer_top} variant="banner" />
 
       {/* --- FOOTER --- */}
-      <footer className="bg-gray-50 text-gray-400 py-10 border-t border-gray-200">
+      <section aria-labelledby="home-newsletter" className="bg-gray-50 text-gray-600 py-10 border-t border-gray-200">
         <div className="max-w-7xl mx-auto px-4 flex flex-col lg:flex-row justify-between items-start gap-8">
           <div data-nosnippet className="w-full lg:w-1/3">
-            <h2 className="text-black font-bold uppercase tracking-widest mb-3">Newsletter</h2>
+            <h2 id="home-newsletter" className="text-black font-bold uppercase tracking-widest mb-3">Newsletter</h2>
             <p className="text-sm mb-4">Get the latest intelligence delivered directly to your inbox.</p>
             <NewsletterForm />
           </div>
@@ -300,20 +300,15 @@ export default async function HomePage() {
               <p className="text-base font-serif font-black text-gray-800 uppercase tracking-tighter">CEO Daily Brief</p>
               <p className="text-xs font-serif italic mt-1">The Global Executive&apos;s Guide to South Korea.</p>
             </div>
-            <div className="flex flex-col gap-2 text-xs font-bold text-gray-600">
-              <Link href="/about" className="hover:text-black">About CEO Daily Brief</Link>
-              {listVideos().length > 0 && <Link href="/videos" className="hover:text-black">Editorial videos</Link>}
-            </div>
             <div data-nosnippet className="shrink-0">
               <Link href="/admin" rel="nofollow" className="inline-block bg-gray-200 text-gray-600 px-4 py-2 rounded-md text-[10px] font-bold uppercase">Admin Login</Link>
             </div>
           </div>
         </div>
-      </footer>
+      </section>
     </div>
   );
 }
-
 
 
 
