@@ -102,10 +102,10 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const { source, target, step } = body || {};
   const segments = parseSegments(body?.segments);
-  if (!isLangCode(source) || !isLangCode(target) || source === target || (step !== 'translate' && step !== 'review')) return fail('번역 요청이 올바르지 않습니다.', 400);
+  if (source !== 'en' || !isLangCode(target) || target === 'en' || (step !== 'translate' && step !== 'review')) return fail('영어 원문에서 다른 언어로 번역할 수 있습니다.', 400);
   if (!segments) return fail('번역할 내용이 없거나 기사가 너무 깁니다.', 400);
 
-  const from = TRANSLATION_LANGUAGES[source].name; const to = TRANSLATION_LANGUAGES[target].name;
+  const from = TRANSLATION_LANGUAGES.en.name; const to = TRANSLATION_LANGUAGES[target].name;
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(285_000)]);
   const base = `${RULES}\n\nSource language: ${from}. Target language: ${to}.\nTarget style: ${STYLE[target]}`;
 
@@ -144,8 +144,6 @@ export async function POST(req: Request) {
     return fail('번역 중 오류가 발생했습니다. 다시 시도하세요.', 500);
   }
 }
-
-
 
 
 

@@ -3,11 +3,11 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/utils/supabase';
 import Link from 'next/link';
-import { articleUrl, firstPublished, publicHttpsUrl } from '@/lib/seo';
+import { articleByline, articleField, articleModified, articlePath, articleUrl, firstPublished, publicEmail, publicSourceUrls, publicTelephone, storedLanguages, stripHtml, translationKind, type Article } from '@/lib/seo';
 import { normalizeArticleBody } from '@/lib/article-body';
 
 interface ArticleClientProps {
-  initialArticle: any;
+  initialArticle: Article;
   articleId: string;
   initialLang: string;
 }
@@ -32,23 +32,25 @@ const uiDict: Record<string, any> = {
   'vi': { title: "Bạn có thích bài viết này không?", desc: "Đăng ký CEO Daily Brief và nhận những thông tin cốt lõi về thị trường Hàn Quốc mỗi sáng.", placeholder: "Địa chỉ email của bạn", button: "ĐĂNG KÝ", success: "Đăng ký thành công!", duplicate: "Email này đã được đăng ký.", error: "Đã xảy ra lỗi khi đăng ký.", commentTitle: "Bình luận", commentName: "Tên", commentEmail: "Email", commentText: "Thêm bình luận...", commentBtn: "Đăng bình luận", noComments: "Chưa có bình luận nào. Hãy là người đầu tiên chia sẻ suy nghĩ của bạn!", notSubscribed: "Chỉ người đăng ký mới có thể bình luận." }
 };
 
-const getAvailableText = (articleData: any, fieldName: string, targetLang: string) => {
-  if (!articleData) return { text: '', hasExactLang: false };
-  if (targetLang === 'en') return { text: articleData[fieldName] || '', hasExactLang: true };
-  if (articleData.translations?.[targetLang]?.[fieldName]?.trim()) return { text: articleData.translations[targetLang][fieldName], hasExactLang: true };
-  return { text: articleData[fieldName] || '', hasExactLang: false };
+const AI_NOTICES: Record<string, string> = {
+  ko: '이 기사는 영어 원문을 AI로 번역한 것입니다. 번역에 오류가 있을 수 있습니다.',
+  ja: 'この記事は英語の原文をAIで翻訳したものです。翻訳に誤りが含まれる場合があります。',
+  'zh-CN': '本文由 AI 从英文原文翻译而来，译文可能存在错误。',
+  ru: 'Эта статья переведена с английского с помощью ИИ. В переводе могут быть ошибки.',
+  mn: 'Энэ нийтлэлийг англи эхээс хиймэл оюун ухаанаар орчуулсан. Орчуулгад алдаа байж болно.',
+  vi: 'Bài viết được AI dịch từ bản gốc tiếng Anh và có thể có sai sót.',
 };
 
-export default function ArticleClient({ initialArticle, articleId, initialLang }: ArticleClientProps) {
-  const [article, setArticle] = useState<any>(initialArticle);
-  const [currentLang, setCurrentLang] = useState(initialLang);
+const formatArticleDate = (value: string, lang: string) => new Date(value).toLocaleString(lang, { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Seoul' });
 
-  const [displayTitle, setDisplayTitle] = useState(() => initialArticle ? getAvailableText(initialArticle, 'title', initialLang).text : '');
-  const [displayContent, setDisplayContent] = useState(() => initialArticle ? getAvailableText(initialArticle, 'content', initialLang).text : '');
-  const [displayAuthorName, setDisplayAuthorName] = useState(() => initialArticle ? getAvailableText(initialArticle, 'author_name', initialLang).text || 'Editor-in-Chief' : 'Editor-in-Chief');
-  const [displayAuthorBio, setDisplayAuthorBio] = useState(() => initialArticle ? getAvailableText(initialArticle, 'author_bio', initialLang).text : '');
-  
-  const [isTranslating, setIsTranslating] = useState(false);
+export default function ArticleClient({ initialArticle, articleId, initialLang }: ArticleClientProps) {
+  const article = initialArticle;
+  const currentLang = initialLang;
+  const displayTitle = articleField(article, 'title', currentLang);
+  const displayContent = articleField(article, 'content', currentLang);
+  const byline = articleByline(article, currentLang);
+  const displayAuthorName = byline.name;
+  const displayAuthorBio = articleField(article, 'author_bio', currentLang);
   const [subscribeEmail, setSubscribeEmail] = useState('');
   const [isSubscribing, setIsSubscribing] = useState(false);
   const [comments, setComments] = useState<any[]>([]);
@@ -82,51 +84,11 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
     }
   }, [articleId]);
 
-  const applyLanguage = async (articleData: any, langCode: string) => {
-    setCurrentLang(langCode);
-    if (typeof window !== 'undefined') {
-      const newUrl = new URL(window.location.href); if (langCode === 'en') newUrl.searchParams.delete('lang'); else newUrl.searchParams.set('lang', langCode); window.history.replaceState({}, '', newUrl.toString());
-    }
-
-    const titleInfo = getAvailableText(articleData, 'title', langCode);
-    const contentInfo = getAvailableText(articleData, 'content', langCode);
-    const authorNameInfo = getAvailableText(articleData, 'author_name', langCode);
-    const authorBioInfo = getAvailableText(articleData, 'author_bio', langCode);
-    
-    setDisplayAuthorName(authorNameInfo.text || 'Editor-in-Chief');
-    setDisplayAuthorBio(authorBioInfo.text || '');
-
-    if (titleInfo.hasExactLang && contentInfo.hasExactLang) { setDisplayTitle(titleInfo.text); setDisplayContent(contentInfo.text); return; }
-
-    setIsTranslating(true);
-    try {
-      let translatedTitle = titleInfo.text;
-      if (!titleInfo.hasExactLang && titleInfo.text) {
-        const titleRes = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${langCode}&dt=t&q=${encodeURIComponent(titleInfo.text)}`);
-        const titleData = await titleRes.json(); translatedTitle = titleData[0].map((item: any) => item[0]).join('');
-      }
-
-      let finalHtml = contentInfo.text;
-      if (!contentInfo.hasExactLang && contentInfo.text) {
-        let textToTranslate = contentInfo.text;
-        const blocks: string[] = []; const tags: string[] = [];
-        textToTranslate = textToTranslate.replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, (m: string) => { blocks.push(m); return ` __B${blocks.length - 1}__ `; });
-        textToTranslate = textToTranslate.replace(/<[^>]+>/g, (m: string) => { tags.push(m); return ` __T${tags.length - 1}__ `; });
-
-        const contentRes = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${langCode}&dt=t`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ q: textToTranslate }) });
-        const contentData = await contentRes.json();
-        let translatedText = contentData[0].map((item: any) => item[0]).join('');
-
-        const parseIndex = (str: string) => Number(str.replace(/[０-９]/g, (c: string) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)));
-        finalHtml = translatedText.replace(/__\s*T\s*([\d０-９]+)\s*__/gi, (m: string, p1: string) => tags[parseIndex(p1)] || '');
-        finalHtml = finalHtml.replace(/__\s*B\s*([\d０-９]+)\s*__/gi, (m: string, p1: string) => blocks[parseIndex(p1)] || '');
-        finalHtml = finalHtml.replace(/__\s*[TB]\s*[\d０-９]+\s*__/gi, '');
-      }
-      setDisplayTitle(translatedTitle); setDisplayContent(finalHtml);
-    } catch (error) { console.error("Translation Error:", error); alert('번역 서버와의 통신에 실패했습니다.'); } finally { setIsTranslating(false); }
-  };
-
-  const handleLanguageChange = (langCode: string) => { if (!article) return; applyLanguage(article, langCode); };
+  useEffect(() => {
+    const previous = document.documentElement.lang;
+    document.documentElement.lang = currentLang;
+    return () => { document.documentElement.lang = previous; };
+  }, [currentLang]);
 
   const handleShare = async () => {
     if (typeof window === 'undefined') return;
@@ -167,9 +129,17 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
 
   const t = uiDict[currentLang] || uiDict['en'];
   const published = firstPublished(article);
-  const authorUrl = publicHttpsUrl(article.author_url);
-  const leadAlt = getAvailableText(article, 'image_alt', currentLang).text || displayTitle;
-  const leadCaption = getAvailableText(article, 'image_caption', currentLang).text;
+  const modified = articleModified(article);
+  const authorEmail = publicEmail(article.author_email);
+  const authorPhone = publicTelephone(article.author_phone);
+  const leadAlt = articleField(article, 'image_alt', currentLang) || displayTitle;
+  const leadCaption = articleField(article, 'image_caption', currentLang);
+  const rawSummary = currentLang === 'en' ? article.seo_description : article.translations?.[currentLang]?.seo_description;
+  const summary = typeof rawSummary === 'string' ? stripHtml(rawSummary, 300) : '';
+  const sources = publicSourceUrls(article.source_urls);
+  const languages = storedLanguages(article);
+  const provenance = translationKind(article, currentLang);
+  const legacyOtherSource = typeof article.translations?.[currentLang]?.source_lang === 'string' && article.translations[currentLang].source_lang !== 'en';
 
   return (
     <div className="min-h-screen bg-[#fcfcfc] text-[#111111] font-sans selection:bg-black selection:text-white pb-20">
@@ -191,29 +161,40 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4 border-b border-gray-100 pb-4">
           <span className="text-red-800 font-bold text-sm tracking-widest uppercase">{article.category}</span>
           <div className="flex items-center gap-3 w-full sm:w-auto">
-            <select value={currentLang} onChange={(e) => handleLanguageChange(e.target.value)} disabled={isTranslating} className="bg-white border border-gray-300 text-xs font-bold py-1.5 px-3 rounded-md focus:outline-none focus:ring-1 focus:ring-black cursor-pointer disabled:opacity-50">
-              {LANGUAGES.map(lang => <option key={lang.code} value={lang.code}>{lang.name}</option>)}
-            </select>
+            <nav aria-label="Article languages" className="flex flex-wrap gap-2 text-xs font-semibold">
+              {LANGUAGES.filter(({ code }) => languages.includes(code)).map(({ code, name }) => (
+                <Link key={code} href={articlePath(article, code)} hrefLang={code} lang={code} aria-current={currentLang === code ? 'page' : undefined} className="rounded border px-2 py-1 aria-[current=page]:border-black">{name}</Link>
+              ))}
+            </nav>
             <button onClick={handleShare} className="bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold py-1.5 px-4 rounded-md transition-colors flex items-center gap-1">
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg> Share
             </button>
           </div>
         </div>
 
-        {isTranslating && <div className="text-[10px] text-red-600 mb-4 font-bold uppercase tracking-widest animate-pulse text-center">Translating...</div>}
-
-        <div className="mb-10 w-full flex flex-col items-start">
+        <header className="mb-10 w-full flex flex-col items-start">
           <h1 className={`text-4xl md:text-5xl lg:text-6xl leading-[1.15] mb-6 break-words w-full ${titleFontClass}`}>{displayTitle}</h1>
-          <div className="flex items-center gap-4 text-sm text-gray-500 font-serif italic border-y border-gray-200 py-3 w-full">
-            <span className="font-bold text-black font-sans uppercase not-italic">By {authorUrl ? <a className="underline" href={authorUrl}>{displayAuthorName}</a> : displayAuthorName}</span>
-            <span>|</span>
-            <span>Published: <time dateTime={published}>{new Date(published).toLocaleString(currentLang, { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Seoul' })} KST</time></span>
+          {summary && <p className="mb-5 text-xl leading-snug text-gray-700">{summary}</p>}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600 border-y border-gray-200 py-3 w-full">
+            <span className="font-bold text-black">{currentLang === 'ko' ? '작성' : 'By'} {byline.url ? <a className="underline" href={byline.url}>{displayAuthorName}</a> : displayAuthorName}</span>
+            {article.author_department && <span>{article.author_department}</span>}
+            <span>{currentLang === 'ko' ? '발행' : 'Published'}: <time dateTime={published}>{formatArticleDate(published, currentLang)} KST</time></span>
+            {Date.parse(modified) > Date.parse(published) && <span>{currentLang === 'ko' ? '수정' : 'Updated'}: <time dateTime={modified}>{formatArticleDate(modified, currentLang)} KST</time></span>}
+            {(authorEmail || authorPhone) && <address className="flex flex-wrap gap-3 not-italic">
+              {authorEmail && <a className="underline" href={`mailto:${authorEmail}`}>{authorEmail}</a>}
+              {authorPhone && <a className="underline" href={`tel:${authorPhone.replace(/[^+\d]/g, '')}`}>{authorPhone}</a>}
+            </address>}
           </div>
-        </div>
+          {provenance !== 'original' && <p className="mt-4 w-full rounded border border-gray-300 bg-gray-50 p-3 text-sm">
+            <span lang={currentLang === 'ko' || (provenance === 'ai' && !legacyOtherSource) ? currentLang : 'en'}>{provenance === 'ai' ? legacyOtherSource ? currentLang === 'ko' ? 'AI를 사용한 기존 번역본입니다. 영어 기준판도 함께 확인할 수 있습니다.' : 'AI-assisted translation. An English reference edition is available.' : AI_NOTICES[currentLang] : currentLang === 'ko' ? '기존 번역본입니다. AI 사용 여부는 확인되지 않았습니다.' : 'Translation. AI involvement was not recorded.'}</span>{' '}
+            <Link href={articlePath(article)} hrefLang="en" className="font-semibold underline">{currentLang === 'ko' ? '영어 원문 보기' : 'English original'}</Link>
+          </p>}
+        </header>
 
         {article.image_url && <figure className="mb-12 w-full"><img src={article.image_url} alt={leadAlt} fetchPriority="high" className="w-full h-auto object-cover rounded-sm grayscale-[10%]" />{leadCaption && <figcaption className="mt-2 text-sm text-gray-600">{leadCaption}</figcaption>}</figure>}
 
         <div lang={currentLang} className="cdb-article-body" dangerouslySetInnerHTML={{ __html: normalizeArticleBody(displayContent) }} />
+        {sources.length > 0 && <section className="mt-8 border-t border-gray-200 pt-5" aria-labelledby="article-sources"><h2 id="article-sources" className="text-lg font-bold">{currentLang === 'ko' ? '기사 출처' : 'Sources'}</h2><ul className="mt-2 list-disc space-y-1 pl-6">{sources.map((url) => <li key={url}><a className="break-all underline" href={url}>{url}</a></li>)}</ul></section>}
 
         {/* 작성자 프로필 */}
         {(article?.author_image_url || displayAuthorBio) && (
@@ -241,7 +222,7 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
               {article.profile_banner_has_text && (
                 <div className="absolute inset-0 overflow-hidden pointer-events-none">
                    <div className="absolute p-3 flex" style={{ left: `${article.profile_banner_text_x ?? 10}%`, top: `${article.profile_banner_text_y ?? 10}%`, width: `${article.profile_banner_text_w ?? 50}%`, height: `${article.profile_banner_text_h ?? 50}%` }}>
-                      <div dangerouslySetInnerHTML={{ __html: article.profile_banner_text }} className="prose-p:m-0 w-full h-full" />
+                      <div dangerouslySetInnerHTML={{ __html: normalizeArticleBody(article.profile_banner_text) }} className="prose-p:m-0 w-full h-full" />
                    </div>
                 </div>
               )}
@@ -273,7 +254,7 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
               {article.subscribe_banner_has_text && (
                 <div className="absolute inset-0 overflow-hidden pointer-events-none">
                    <div className="absolute p-3 flex" style={{ left: `${article.subscribe_banner_text_x ?? 10}%`, top: `${article.subscribe_banner_text_y ?? 10}%`, width: `${article.subscribe_banner_text_w ?? 50}%`, height: `${article.subscribe_banner_text_h ?? 50}%` }}>
-                      <div dangerouslySetInnerHTML={{ __html: article.subscribe_banner_text }} className="prose-p:m-0 w-full h-full" />
+                      <div dangerouslySetInnerHTML={{ __html: normalizeArticleBody(article.subscribe_banner_text) }} className="prose-p:m-0 w-full h-full" />
                    </div>
                 </div>
               )}
@@ -317,9 +298,6 @@ export default function ArticleClient({ initialArticle, articleId, initialLang }
     </div>
   );
 }
-
-
-
 
 
 

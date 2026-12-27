@@ -5,8 +5,10 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { supabase } from '@/utils/supabase';
 import { HOME_CARD_COLUMNS } from '@/lib/headlines';
+import { ARCHIVE_PATH, getArchiveSections } from '@/lib/news-archive';
 import {
   SITE_NAME, SITE_URL, type Article,
   getDisplayText, articlePath, articleUrl, firstPublished, jsonLd,
@@ -24,12 +26,13 @@ function newsQueryError(operation: string, error: { code?: string }) {
   return new Error(`News query failed (${operation}) [${code}]`);
 }
 
-type SearchParams = Promise<{ category?: string; search?: string; page?: string }>;
+type NewsParams = { category?: string | string[]; search?: string | string[]; page?: string | string[] };
+type SearchParams = Promise<NewsParams>;
 
-function readParams(sp: { category?: string; search?: string; page?: string }) {
+function readParams(sp: NewsParams) {
   const category = typeof sp.category === 'string' && sp.category.trim() ? sp.category.trim() : null;
   const search = typeof sp.search === 'string' && sp.search.trim() ? sp.search.trim() : null;
-  const page = Math.max(1, Number.parseInt(sp.page || '1', 10) || 1);
+  const page = sp.page === undefined ? 1 : typeof sp.page === 'string' && /^\d+$/.test(sp.page) ? Number(sp.page) : NaN;
   return { category, search, page };
 }
 
@@ -90,6 +93,16 @@ async function getArticles(category: string | null, search: string | null, page:
     return { articles: rows, total: rows.length };
   }
 
+  // Check the count before sending a deep Range: PostgREST rejects invalid offsets.
+  if (page > 1) {
+    const query = supabase.from('articles').select('id', { head: true, count: 'exact' })
+      .eq('is_published', true);
+    if (category) query.eq('category', category);
+    const { count, error } = await query;
+    if (error) throw newsQueryError('count', error);
+    if (page > Math.ceil((count ?? 0) / PAGE_SIZE)) notFound();
+  }
+
   const loadArchive = (columns: string) => {
     const query = supabase.from('articles').select(columns, { count: 'exact' })
       .eq('is_published', true)
@@ -99,14 +112,21 @@ async function getArticles(category: string | null, search: string | null, page:
   };
   let result = await loadArchive(LIST_COLUMNS_WITH_ALT);
   if (isMissingImageAlt(result.error)) result = await loadArchive(HOME_CARD_COLUMNS);
+  // The last page can disappear between the count and article queries.
+  if (page > 1 && result.error?.code === 'PGRST103') notFound();
   if (result.error) throw newsQueryError('archive', result.error);
   const { data, count } = result;
   return { articles: data || [], total: count ?? 0 };
 }
 
 export default async function NewsPage({ searchParams }: { searchParams: SearchParams }) {
-  const { category, search, page } = readParams(await searchParams);
+  const params = await searchParams;
+  const { category, search, page } = readParams(params);
+  if (Array.isArray(params.category)) notFound();
+  if (!Number.isSafeInteger(page) || page < 1 || (search && page > 1)) notFound();
+  if (category && !(await getArchiveSections()).includes(category)) notFound();
   const { articles, total } = await getArticles(category, search, page);
+  if (page > 1 && !articles.length) notFound();
   const totalPages = search ? 1 : Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const heading = search ? `Search Results for "${search}"` : category ? category : 'All News Archive';
@@ -152,6 +172,9 @@ export default async function NewsPage({ searchParams }: { searchParams: SearchP
           Back to Home
         </Link>
         <h1 className="text-4xl md:text-5xl font-black font-serif uppercase tracking-tighter">{heading}</h1>
+        <Link href={ARCHIVE_PATH} className="mt-4 inline-block text-sm font-bold text-red-800 hover:underline">
+          Browse by month and section
+        </Link>
         {search && <p className="mt-4 text-gray-500 font-bold">Total {articles.length} articles found</p>}
       </header>
 

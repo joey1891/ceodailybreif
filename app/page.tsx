@@ -159,6 +159,7 @@ export default async function HomePage() {
           <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
             <SearchForm />
             <Link href="/news" className="bg-blue-950 text-white px-4 py-1.5 rounded-md hover:bg-blue-800 w-full sm:w-auto text-center">All News</Link>
+            <Link href="/news/archive" className="text-blue-950 font-bold hover:underline">News Archive</Link>
           </div>
         </div>
         <div className="text-center py-6 sm:py-8">
@@ -312,7 +313,6 @@ export default async function HomePage() {
     </div>
   );
 }
-
 
 
 

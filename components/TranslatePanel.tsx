@@ -3,17 +3,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/utils/supabase';
 import {
-  describeNote, detectLanguage, docToSegments, numberNotes, segmentsToDoc, sourceHash, TRANSLATION_LANGUAGES,
+  describeNote, docToSegments, numberNotes, segmentsToDoc, sourceHash, TRANSLATION_LANGUAGES,
   type ArticleDoc, type LangCode, type Segment, type SegmentNote, type TranslationMeta,
 } from '@/lib/translation';
 
 type Props = {
-  currentLang: LangCode;
   getDoc: (lang: LangCode) => ArticleDoc;
   meta: Partial<Record<LangCode, TranslationMeta>>;
   isStale: (lang: LangCode) => boolean;
   onApply: (lang: LangCode, doc: ArticleDoc, meta?: TranslationMeta) => void;
-  onSourceMoved: (lang: LangCode) => void;
   busy: boolean;
   onBusyChange: (busy: boolean) => void;
   disabled: boolean;
@@ -21,7 +19,6 @@ type Props = {
 type Progress = { state: 'wait' | 'translate' | 'review' | 'done' | 'error'; message?: string };
 
 const CODES = Object.keys(TRANSLATION_LANGUAGES) as LangCode[];
-const EMPTY: ArticleDoc = { title: '', content: '', hashtags: [], author_name: '', author_bio: '', seo_description: '', image_alt: '', image_caption: '' };
 const hasText = (doc: ArticleDoc) => Boolean(doc.title.trim() || doc.content.replace(/<[^>]*>/g, '').trim());
 const STATE_TEXT = { wait: '대기 중', translate: '번역 중…', review: '원문과 대조 중…', done: '완료, 검수 필요', error: '실패' };
 
@@ -37,7 +34,7 @@ async function request<T>(payload: object, signal: AbortSignal): Promise<T> {
   return result as T;
 }
 
-export default function TranslatePanel({ currentLang, getDoc, meta, isStale, onApply, onSourceMoved, busy, onBusyChange, disabled }: Props) {
+export default function TranslatePanel({ getDoc, meta, isStale, onApply, busy, onBusyChange, disabled }: Props) {
   const [choices, setChoices] = useState<Partial<Record<LangCode, boolean>>>({});
   const [progress, setProgress] = useState<Partial<Record<LangCode, Progress>>>({});
   const controller = useRef<AbortController | null>(null);
@@ -50,22 +47,16 @@ export default function TranslatePanel({ currentLang, getDoc, meta, isStale, onA
     return () => window.removeEventListener('beforeunload', warn);
   }, [busy]);
 
-  // 번역된 탭에서 눌러도 번역문이 아니라 최초 원문에서 번역합니다.
-  const origin = meta[currentLang]?.source_lang;
-  const doc = getDoc(origin || currentLang);
+  const source = 'en';
+  const doc = getDoc(source);
   const ready = Boolean(doc.title.trim() && doc.content.replace(/<[^>]*>/g, '').trim());
-  // 영어 탭에 한국어로 쓴 경우처럼 탭과 실제 언어가 다르면 원문을 맞는 탭으로 옮깁니다.
-  const source = origin || detectLanguage(`${doc.title} ${doc.content}`) || currentLang;
-  const moved = !origin && source !== currentLang;
   const targets = CODES.filter((lang) => lang !== source);
-  const isChecked = (lang: LangCode) => (moved && lang === currentLang)
-    || (choices[lang] ?? (!hasText(getDoc(lang)) || isStale(lang) || progress[lang]?.state === 'error'));
+  const isChecked = (lang: LangCode) => choices[lang] ?? (!hasText(getDoc(lang)) || isStale(lang) || progress[lang]?.state === 'error');
   const selected = targets.filter(isChecked);
   const label = (lang: LangCode) => TRANSLATION_LANGUAGES[lang].label;
 
   const start = async () => {
-    const overwritten = selected.filter((lang) => lang !== currentLang && hasText(getDoc(lang)));
-    if (moved && hasText(getDoc(source))) overwritten.unshift(source);
+    const overwritten = selected.filter((lang) => hasText(getDoc(lang)));
     if (overwritten.length && !window.confirm(`${overwritten.map(label).join(', ')} 탭의 기존 내용을 새 내용으로 바꿀까요?`)) return;
 
     const segments = docToSegments(doc);
@@ -74,7 +65,6 @@ export default function TranslatePanel({ currentLang, getDoc, meta, isStale, onA
     controller.current = abort;
     onBusyChange(true); setChoices({});
     setProgress(Object.fromEntries(selected.map((lang) => [lang, { state: 'wait' }])));
-    if (moved) { onApply(source, doc); onApply(currentLang, EMPTY); onSourceMoved(source); }
 
     const queue = [...selected];
     const mark = (lang: LangCode, value: Progress) => setProgress((previous) => ({ ...previous, [lang]: value }));
@@ -112,16 +102,14 @@ export default function TranslatePanel({ currentLang, getDoc, meta, isStale, onA
           : <button type="button" onClick={start} disabled={disabled || !ready || !selected.length} className="rounded bg-blue-700 px-5 py-2 font-bold text-white hover:bg-blue-800 disabled:bg-gray-400">{selected.length}개 언어로 번역하기</button>}
       </div>
       {!ready && !busy && <p className="mt-2 text-gray-600">원문의 제목과 본문을 먼저 작성하세요.</p>}
-      {ready && moved && !busy && <p className="mt-2 font-semibold text-amber-800">{label(currentLang)} 탭에 {label(source)}로 작성되어 있습니다. 번역하면 원문을 {label(source)} 탭으로 옮기고, {label(currentLang)} 탭은 번역문으로 채웁니다.</p>}
       <ul className="mt-3 flex flex-wrap gap-2">
         {targets.map((lang) => {
           const status = progress[lang];
-          const note = status ? STATE_TEXT[status.state] : moved && lang === currentLang ? '필수'
-            : isStale(lang) ? '원문이 바뀜' : meta[lang]?.review_status === 'machine' ? '검수 필요' : hasText(getDoc(lang)) ? '작성됨' : '';
+          const note = status ? STATE_TEXT[status.state] : isStale(lang) ? '원문이 바뀜' : meta[lang]?.review_status === 'machine' ? '검수 필요' : hasText(getDoc(lang)) ? '작성됨' : '';
           return (
             <li key={lang} className="rounded border border-gray-300 bg-white px-3 py-2">
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={isChecked(lang)} disabled={busy || (moved && lang === currentLang)} onChange={(event) => setChoices((previous) => ({ ...previous, [lang]: event.target.checked }))} />
+                <input type="checkbox" checked={isChecked(lang)} disabled={busy} onChange={(event) => setChoices((previous) => ({ ...previous, [lang]: event.target.checked }))} />
                 <span className="font-semibold">{label(lang)}</span>
                 {note && <span className={status?.state === 'error' ? 'text-red-700' : 'text-gray-600'}>{note}</span>}
               </label>

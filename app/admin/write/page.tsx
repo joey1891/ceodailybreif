@@ -10,8 +10,8 @@ import 'react-quill-new/dist/quill.snow.css';
 import { normalizeArticleBody } from '@/lib/article-body';
 import ArticleEditor from '@/components/ArticleEditor';
 import TranslatePanel from '@/components/TranslatePanel';
-import { readTranslationMeta, sourceHash, TRANSLATION_LANGUAGES, type ArticleDoc, type LangCode, type TranslationMeta } from '@/lib/translation';
-import { publicHttpsUrl, slugify } from '@/lib/seo';
+import { detectLanguage, readTranslationMeta, sourceHash, TRANSLATION_LANGUAGES, type ArticleDoc, type LangCode, type TranslationMeta } from '@/lib/translation';
+import { publicEmail, publicHttpsUrl, publicTelephone, slugify } from '@/lib/seo';
 
 const SEO_FIELDS = ['seo_description', 'image_alt', 'image_caption'] as const;
 type EditorialSeo = Partial<Record<(typeof SEO_FIELDS)[number], string>>;
@@ -173,6 +173,13 @@ function WriteArticleForm() {
 
   const [authorName, setAuthorName] = useState<MultiLangState>(initialTextState);
   const [authorUrl, setAuthorUrl] = useState('');
+  const [authorDepartment, setAuthorDepartment] = useState('');
+  const [authorEmail, setAuthorEmail] = useState('');
+  const [authorPhone, setAuthorPhone] = useState('');
+  const [sourceUrls, setSourceUrls] = useState('');
+  const [stableSlug, setStableSlug] = useState<string | null>(null);
+  const [aiLanguages, setAiLanguages] = useState<LangCode[]>([]);
+  const [legacyTranslations, setLegacyTranslations] = useState<LangCode[]>([]);
   const [editorialSeo, setEditorialSeo] = useState<Record<string, EditorialSeo>>({});
   const [authorBio, setAuthorBio] = useState<MultiLangState>(initialTextState);
   const [authorImageFile, setAuthorImageFile] = useState<File | null>(null);
@@ -290,6 +297,13 @@ function WriteArticleForm() {
         setCategory(data.category || 'POLITICS'); 
         setImageUrl(data.image_url || '');
         setAuthorUrl(data.author_url || '');
+        setAuthorDepartment(data.author_department || '');
+        setAuthorEmail(data.author_email || '');
+        setAuthorPhone(data.author_phone || '');
+        setSourceUrls(Array.isArray(data.source_urls) ? data.source_urls.join('\n') : '');
+        setStableSlug(data.url_slug ?? (data.published_at || data.is_published ? slugify(data.title) : null));
+        setAiLanguages(Array.isArray(data.ai_translated_languages) ? data.ai_translated_languages : []);
+        setLegacyTranslations(LANGUAGES.filter(({ code }) => code !== 'en' && data.translations?.[code]?.title && data.translations?.[code]?.content).map(({ code }) => code));
         setEditorialSeo(Object.fromEntries(LANGUAGES.map(({ code }) => [code,
           Object.fromEntries(SEO_FIELDS.map((field) => {
             const value = code === 'en' ? data[field] : data.translations?.[code]?.[field];
@@ -414,14 +428,25 @@ function WriteArticleForm() {
     e.preventDefault();
     const profileUrl = publicHttpsUrl(authorUrl);
     if (authorUrl.trim() && !profileUrl) { alert('작성자 프로필은 공개 HTTPS 주소를 입력하세요.'); return; }
+    const email = publicEmail(authorEmail);
+    const phone = publicTelephone(authorPhone);
+    const sources = [...new Set(sourceUrls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean))];
+    if (authorEmail.trim() && !email) { alert('공개 업무 이메일 주소를 확인하세요.'); return; }
+    if (authorPhone.trim() && !phone) { alert('공개 업무 전화번호를 확인하세요.'); return; }
+    if (sources.length > 12 || sources.some((url) => !publicHttpsUrl(url))) { alert('기사 출처는 공개 HTTPS 주소로 한 줄에 하나씩, 최대 12개를 입력하세요.'); return; }
+    const markedAi = LANGUAGES.filter(({ code }) => code !== 'en' && (aiLanguages.includes(code) || Boolean(translationMeta[code]))).map(({ code }) => code);
     if (Object.values(content).some((html) => />상자 제목<|내용을 입력하세요/.test(html))) { alert('강조 상자에 안내 문구가 남아 있습니다. 내용을 입력하거나 상자를 삭제하세요.'); return; }
     if (isPublished) {
-      if (!title.en?.trim() || !normalizeArticleBody(content.en)) { alert('영어는 사이트의 기본 언어입니다. 영어 제목과 본문을 작성하거나 번역한 뒤 발행하세요.'); return; }
+      if (!title.en?.trim() || !normalizeArticleBody(content.en)) { alert('기준 원문인 영어 제목과 본문을 작성한 뒤 발행하세요.'); return; }
+      const detected = detectLanguage(`${title.en} ${content.en}`);
+      if (detected && detected !== 'en') { alert('영어 원문 탭의 제목과 본문을 확인하세요.'); return; }
+      const newUnmarked = LANGUAGES.find(({ code }) => code !== 'en' && title[code]?.trim() && normalizeArticleBody(content[code]) && !legacyTranslations.includes(code) && !markedAi.includes(code));
+      if (newUnmarked) { setCurrentLang(newUnmarked.code); alert('새 번역본은 영어 원문으로 AI 번역을 실행하거나, 외부 AI 번역본인 경우 해당 언어의 확인란을 선택하세요.'); return; }
       const translated = Object.keys(translationMeta) as LangCode[];
       const unreviewed = translated.filter((lang) => translationMeta[lang]?.review_status === 'machine');
       if (unreviewed.length) { setCurrentLang(unreviewed[0]); alert(`검수하지 않은 번역이 있습니다: ${langNames(unreviewed)}\n각 언어 탭에서 확인하고 '검수 완료'를 누른 뒤 발행하세요.`); return; }
       const stale = translated.filter(isStale);
-      if (stale.length && !window.confirm(`번역한 뒤 원문이 바뀐 언어가 있습니다: ${langNames(stale)}\n번역문에도 반영했다면 그대로 발행할까요?`)) return;
+      if (stale.length) { setCurrentLang(stale[0]); alert(`영어 원문 변경 후 번역을 다시 검수하세요: ${langNames(stale)}`); return; }
     }
     setIsSubmitting(true);
     let finalImageUrl = imageUrl; let finalAuthorImageUrl = authorImageUrl; let finalProfileBannerUrl = profileBannerUrl; let finalSubscribeBannerUrl = subscribeBannerUrl;
@@ -461,6 +486,13 @@ function WriteArticleForm() {
       image_caption: editorialSeo.en?.image_caption?.trim() || null,
       seo_description: editorialSeo.en?.seo_description?.trim() || null,
       author_url: profileUrl || null,
+      author_department: authorDepartment.trim() || null,
+      author_email: email || null,
+      author_phone: phone || null,
+      source_urls: sources,
+      source_language: 'en',
+      url_slug: stableSlug ?? (isPublished ? slugify(title.en) : null),
+      ai_translated_languages: markedAi.filter((lang) => Boolean(translationsData[lang]?.title && translationsData[lang]?.content)),
       author_name: authorName['en'] || 'Editor-in-Chief', author_bio: authorBio['en'], author_image_url: finalAuthorImageUrl, 
       allow_comments: allowComments,
       
@@ -550,7 +582,7 @@ function WriteArticleForm() {
 
           {/* 에디터 탭 및 언어 설정 */}
           <div className="mt-8 pt-4 border-t border-gray-200">
-            <TranslatePanel currentLang={currentLang} getDoc={getDoc} meta={translationMeta} isStale={isStale} onApply={applyDoc} onSourceMoved={setCurrentLang} busy={isTranslating} onBusyChange={setIsTranslating} disabled={isSubmitting || isBodyUploading} />
+            <TranslatePanel getDoc={getDoc} meta={translationMeta} isStale={isStale} onApply={applyDoc} busy={isTranslating} onBusyChange={setIsTranslating} disabled={isSubmitting || isBodyUploading} />
             <label className="block text-sm font-bold text-blue-600 mb-2">입력 언어 선택 (Author, Title, Tags, Content)</label>
             <nav className="flex space-x-2 overflow-x-auto" aria-label="Tabs">
               {LANGUAGES.map((lang) => (<button key={lang.code} type="button" disabled={isBodyUploading || isTranslating} onClick={() => setCurrentLang(lang.code)} className={`py-2 px-4 border rounded-t-md font-medium text-sm transition-colors whitespace-nowrap ${currentLang === lang.code ? 'border-gray-300 border-b-transparent bg-white text-black font-bold -mb-px z-10' : 'border-transparent bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>{lang.label}{translationMeta[lang.code] && <span className={translationMeta[lang.code]?.review_status === 'machine' ? 'ml-1 text-amber-700' : 'ml-1 text-green-700'}>{translationMeta[lang.code]?.review_status === 'machine' ? '검수 필요' : '검수 완료'}</span>}</button>))}
@@ -564,7 +596,11 @@ function WriteArticleForm() {
                 <p className="font-bold">{currentMeta.review_status === 'machine' ? `${langNames([currentLang])} 번역 초안입니다. 원문과 비교해 고친 뒤 검수 완료를 누르세요.` : `${langNames([currentLang])} 번역 검수를 마쳤습니다.`}</p>
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setShowSource((shown) => !shown)} className="rounded border border-gray-400 bg-white px-3 py-1.5 font-semibold">{showSource ? '원문 숨기기' : '원문과 나란히 보기'}</button>
-                  <button type="button" onClick={() => setTranslationMeta((prev) => ({ ...prev, [currentLang]: { ...currentMeta, review_status: currentMeta.review_status === 'machine' ? 'reviewed' : 'machine' } }))} className={`rounded px-3 py-1.5 font-bold ${currentMeta.review_status === 'machine' ? 'bg-green-700 text-white hover:bg-green-800' : 'border border-gray-400 bg-white'}`}>{currentMeta.review_status === 'machine' ? '검수 완료' : '검수 취소'}</button>
+                  <button type="button" onClick={() => {
+                    if (currentMeta.review_status === 'reviewed' && isStale(currentLang) && !window.confirm('변경된 원문과 번역문을 다시 대조했고 필요한 수정까지 반영했나요?')) return;
+                    const reviewed = currentMeta.review_status === 'machine' || isStale(currentLang);
+                    setTranslationMeta((prev) => ({ ...prev, [currentLang]: { ...currentMeta, review_status: reviewed ? 'reviewed' : 'machine', source_hash: reviewed ? sourceHash(getDoc(currentMeta.source_lang)) : currentMeta.source_hash } }));
+                  }} className={`rounded px-3 py-1.5 font-bold ${currentMeta.review_status === 'machine' || isStale(currentLang) ? 'bg-green-700 text-white hover:bg-green-800' : 'border border-gray-400 bg-white'}`}>{isStale(currentLang) ? '재검수 완료' : currentMeta.review_status === 'machine' ? '검수 완료' : '검수 취소'}</button>
                 </div>
               </div>
               {isStale(currentLang) && <p className="mt-2 font-semibold text-red-700">번역한 뒤 원문이 바뀌었습니다. 바뀐 내용을 반영하거나 다시 번역하세요.</p>}
@@ -587,6 +623,17 @@ function WriteArticleForm() {
               <div><label className="block text-sm font-bold text-gray-700 mb-2">작성자 이름 <span className="text-blue-500 font-normal">[{currentLang.toUpperCase()}]</span></label><input type="text" value={authorName[currentLang] || ''} onChange={(e) => setAuthorName(prev => ({ ...prev, [currentLang]: e.target.value }))} className="w-full border border-gray-300 rounded p-2 focus:outline-none focus:border-black" /></div>
               <div><label className="block text-sm font-bold text-gray-700 mb-2">작성자 소개 (Bio) <span className="text-blue-500 font-normal">[{currentLang.toUpperCase()}]</span></label><textarea value={authorBio[currentLang] || ''} onChange={(e) => setAuthorBio(prev => ({ ...prev, [currentLang]: e.target.value }))} rows={2} className="w-full border border-gray-300 rounded p-2 focus:outline-none focus:border-black resize-none" /></div>
             </div>
+            <fieldset className="grid grid-cols-1 gap-3 rounded border p-4 sm:grid-cols-3">
+              <legend className="px-2 font-bold">작성자 공개 정보 · 모든 언어 공통</legend>
+              <p className="text-sm text-gray-600 sm:col-span-3">발행하면 독자와 검색엔진에 공개됩니다. 공개에 동의한 업무용 이메일과 연락처만 입력하세요.</p>
+              <label className="text-sm font-semibold">부서 / 담당 분야<input value={authorDepartment} maxLength={100} onChange={(e) => setAuthorDepartment(e.target.value)} className="mt-1 block w-full rounded border p-2 font-normal" /></label>
+              <label className="text-sm font-semibold">공개 업무 이메일<input type="email" value={authorEmail} maxLength={254} onChange={(e) => setAuthorEmail(e.target.value)} className="mt-1 block w-full rounded border p-2 font-normal" /></label>
+              <label className="text-sm font-semibold">공개 업무 전화<input type="tel" value={authorPhone} maxLength={30} onChange={(e) => setAuthorPhone(e.target.value)} className="mt-1 block w-full rounded border p-2 font-normal" /></label>
+            </fieldset>
+            {currentLang !== 'en' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(translationMeta[currentLang]) || aiLanguages.includes(currentLang)} disabled={Boolean(translationMeta[currentLang])} onChange={(e) => setAiLanguages((previous) => e.target.checked ? [...new Set([...previous, currentLang])] : previous.filter((lang) => lang !== currentLang))} /> {translationMeta[currentLang] ? 'AI 번역 기록 있음' : '이 본문은 영어 원문을 AI로 번역했으며, 원문과 대조했습니다.'}</label>}
+            <label className="block text-sm font-semibold">기사 출처 · 공개 HTTPS 주소, 한 줄에 하나
+              <textarea value={sourceUrls} onChange={(e) => setSourceUrls(e.target.value)} rows={3} className="mt-1 block w-full rounded border p-2 font-normal" />
+            </label>
             <div><label className="block text-sm font-bold text-gray-700 mb-2">기사 제목 <span className="text-blue-500 font-normal">[{currentLang.toUpperCase()}]</span></label><input type="text" value={title[currentLang] || ''} onChange={(e) => setTitle(prev => ({ ...prev, [currentLang]: e.target.value }))} className="w-full border border-gray-300 rounded p-3 text-lg focus:outline-none focus:border-black" required={currentLang === 'en'} /></div>
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">해시태그 <span className="text-blue-500 font-normal">[{currentLang.toUpperCase()}]</span></label>
@@ -804,8 +851,4 @@ function WriteArticleForm() {
 export default function WriteArticlePage() {
   return <Suspense fallback={<div className="text-center p-10">로딩 중...</div>}><WriteArticleForm /></Suspense>;
 }
-
-
-
-
 

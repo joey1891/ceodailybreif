@@ -7,7 +7,9 @@ import {
 } from '@/lib/article-body';
 import {
   articleModified,
+  ARTICLE_REF_COLUMNS,
   articleUrl,
+  originalLanguage,
   isVideoFile,
   SITE_URL,
   storedLanguages,
@@ -15,11 +17,12 @@ import {
   xmlSafe,
 } from '@/lib/seo';
 import { listVideos, watchPath } from '@/lib/editorial-videos';
+import { ARCHIVE_PATH, getArchiveIndex, monthArchivePath, sectionArchivePath } from '@/lib/news-archive';
 
 export const revalidate = 3600;
 
 function sitemapQueryError(
-  table: 'articles' | 'categories',
+  table: 'articles',
   error: { code?: string; message?: string }
 ): Error {
   const code = error.code?.trim().toUpperCase();
@@ -59,7 +62,7 @@ async function getPublishedArticles(): Promise<Article[]> {
     const { data, error } = await supabase
       .from('articles')
       .select(
-        'id, article_no, title, created_at, published_at, updated_at, image_url, content, translations'
+        `${ARTICLE_REF_COLUMNS}, created_at, published_at, updated_at, image_url, content, translations`
       )
       .eq('is_published', true)
       .order('published_at', { ascending: false })
@@ -77,21 +80,27 @@ async function getPublishedArticles(): Promise<Article[]> {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [articles, categories] = await Promise.all([
+  const [articles, archive] = await Promise.all([
     getPublishedArticles(),
-    supabase.from('categories').select('name').order('sort_order', {
-      ascending: true,
-    }),
+    getArchiveIndex(),
   ]);
 
-  if (categories.error) {
-    throw sitemapQueryError('categories', categories.error);
-  }
-
   const videos = listVideos();
+  const archivePaths = new Set<string>();
+  const populatedSections = new Set<string>();
+  if (archive.length) archivePaths.add(ARCHIVE_PATH);
+  for (const { month, sections } of archive) {
+    archivePaths.add(monthArchivePath(month));
+    for (const section of sections) {
+      populatedSections.add(section);
+      archivePaths.add(sectionArchivePath(section));
+      archivePaths.add(monthArchivePath(month, section));
+    }
+  }
   const entries: MetadataRoute.Sitemap = [
     { url: `${SITE_URL}/` },
     { url: `${SITE_URL}/news` },
+    ...[...archivePaths].map((path) => ({ url: SITE_URL + path })),
     { url: `${SITE_URL}/about` },
     { url: `${SITE_URL}/subscribe` },
     ...(videos.length ? [{ url: `${SITE_URL}/videos` }] : []),
@@ -99,8 +108,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: SITE_URL + watchPath(video),
       lastModified: video.uploadDate,
     })),
-    ...(categories.data ?? []).map((category) => ({
-      url: `${SITE_URL}/news?category=${encodeURIComponent(category.name)}`,
+    ...[...populatedSections].map((category) => ({
+      url: `${SITE_URL}/news?${new URLSearchParams({ category })}`,
     })),
   ];
 
@@ -110,7 +119,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     for (const lang of storedLanguages(article)) {
       const url = articleUrl(article, lang);
       const content =
-        lang === 'en' ? article.content : article.translations?.[lang]?.content;
+        lang === originalLanguage(article) ? article.content : article.translations?.[lang]?.content;
       const html = normalizeArticleBody(typeof content === 'string' ? content : '');
       const images = [...new Set([leadImage, ...bodyImageUrls(html, url, 12)])]
         .filter((src): src is string => Boolean(src) && !isVideoFile(src!));
