@@ -238,12 +238,22 @@ export default async function HomePage() {
               <h2 className="text-base sm:text-lg font-bold tracking-widest uppercase">LATEST</h2>
               <Link href="/news" className="text-xs font-bold text-gray-500 hover:text-black uppercase tracking-widest">View all →</Link>
             </div>
-            <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-3">
+            <ul className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
               {allListed.slice(0, 30).map((a) => (
-                <li key={a.id} className="border-b border-gray-100 pb-3">
-                  <Link href={articlePath(a)} className="group block">
-                    <span className="text-[10px] font-bold text-gray-400 tracking-wider uppercase mr-2">{a.category}</span>
-                    <span className="text-sm font-bold font-serif text-gray-800 group-hover:text-red-800">{getDisplayText(a.title)}</span>
+                <li key={a.id} className="min-w-0 border-b border-gray-200 pb-3">
+                  <Link href={articlePath(a)} className="group flex h-full items-center justify-between gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-800 sm:gap-4">
+                    <div className="min-w-0 py-1">
+                      <span className="mb-1 block break-words text-[10px] font-bold uppercase tracking-wider text-gray-600">{a.category}</span>
+                      <h3 className="break-words font-serif text-base font-bold leading-snug text-gray-800 group-hover:text-red-800 group-focus-visible:text-red-800 sm:text-lg">{getDisplayText(a.title)}</h3>
+                    </div>
+                    <div className="flex h-[60px] w-20 shrink-0 items-center justify-center overflow-hidden rounded-md bg-gray-100 sm:h-[78px] sm:w-[104px]" aria-hidden="true">
+                      {a.image_url?.trim() ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={a.image_url.trim()} alt="" width={104} height={78} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                      ) : (
+                        <span className="text-xs font-bold tracking-widest text-gray-500">CDB</span>
+                      )}
+                    </div>
                   </Link>
                 </li>
               ))}
@@ -280,12 +290,3 @@ export default async function HomePage() {
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
