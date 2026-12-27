@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Keep canonical/hreflang in the initial <head> for crawlers that don't process streamed metadata.
+  htmlLimitedBots: /.*/,
 };
 
 export default nextConfig;

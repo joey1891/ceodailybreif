@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { timingSafeEqual } from 'node:crypto';
 import { Resend } from 'resend';
 import { createClient } from '@supabase/supabase-js';
-import { articleUrl as articleUrlFor } from '@/lib/seo';
+import { ARTICLE_REF_COLUMNS, articleUrl as articleUrlFor } from '@/lib/seo';
 
 /**
  * Supabase Database Webhook → 뉴스레터 발송
@@ -65,11 +65,11 @@ function refreshPublicListings(payload: WebhookPayload) {
   const current = payload.record;
   const previous = payload.old_record;
   if (!current?.is_published && !previous?.is_published) return;
-  const fields = ['is_published', 'title', 'category', 'content', 'translations', 'image_url', 'image_alt', 'image_caption', 'seo_description', 'author_name', 'author_url', 'published_at'];
+  const fields = ['is_published', 'title', 'category', 'content', 'translations', 'image_url', 'image_alt', 'image_caption', 'seo_description', 'author_name', 'author_url', 'author_department', 'author_email', 'author_phone', 'source_language', 'url_slug', 'ai_translated_languages', 'source_urls', 'published_at'];
   if (payload.type === 'UPDATE' && previous && current && !fields.some((field) => {
     return JSON.stringify((current as Record<string, unknown>)[field]) !== JSON.stringify((previous as Record<string, unknown>)[field]);
   })) return;
-  for (const path of ['/', '/news', '/sitemap.xml', '/news-sitemap.xml']) revalidatePath(path);
+  for (const path of ['/', '/news', '/news/archive', '/sitemap.xml']) revalidatePath(path);
 }
 
 function shouldSend(payload: WebhookPayload): boolean {
@@ -100,7 +100,7 @@ export async function POST(req: Request) {
     // 페이로드만 믿지 않고 DB에서 실제 상태를 다시 확인 (위조·중복 발송 방지)
     const { data: article, error: articleError } = await supabaseAdmin
       .from('articles')
-      .select('id, article_no, title, category, is_published, newsletter_sent_at')
+      .select(`${ARTICLE_REF_COLUMNS}, category, is_published, newsletter_sent_at`)
       .eq('id', webhookArticle.id)
       .single();
 
@@ -173,8 +173,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }
-
-
 
 
 

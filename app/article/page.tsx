@@ -3,7 +3,7 @@
 
 import { permanentRedirect, notFound } from 'next/navigation';
 import { supabase } from '@/utils/supabase';
-import { UUID_RE, articlePath } from '@/lib/seo';
+import { ARTICLE_REF_COLUMNS, UUID_RE, articlePath, resolveArticleLanguage } from '@/lib/seo';
 
 export default async function LegacyArticleRedirect(
   { searchParams }: { searchParams: Promise<{ id?: string; lang?: string }> }
@@ -12,14 +12,13 @@ export default async function LegacyArticleRedirect(
   if (!id || !UUID_RE.test(id)) notFound();
   const { data } = await supabase
     .from('articles')
-    .select('id, article_no, title')
+    .select(`${ARTICLE_REF_COLUMNS}, translations`)
     .eq('id', id)
     .eq('is_published', true)
     .maybeSingle();
   if (!data) notFound();
-  permanentRedirect(articlePath(data, lang));
+  permanentRedirect(articlePath(data, resolveArticleLanguage(data, lang).lang));
 }
-
 
 
 

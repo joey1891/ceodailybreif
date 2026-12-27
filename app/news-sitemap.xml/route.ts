@@ -2,22 +2,26 @@
 // https://www.ceodailybrief.com/news-sitemap.xml
 
 import { supabase } from '@/utils/supabase';
-import { SITE_NAME, articleUrl, getDisplayText, xmlSafe } from '@/lib/seo';
+import { ARTICLE_REF_COLUMNS, SITE_NAME, articleUrl, getDisplayText, originalLanguage, xmlSafe } from '@/lib/seo';
 
-export const revalidate = 600; // 10분마다 갱신
+// 빌드 시점의 빈 XML을 재사용하지 않고 요청마다 현재 발행 상태를 조회합니다.
+export const dynamic = 'force-dynamic';
+
+const NO_STORE = { 'Cache-Control': 'no-store' };
 
 export async function GET() {
-  const since = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+  const now = Date.now();
+  const since = new Date(now - 48 * 60 * 60 * 1000).toISOString();
   const { data, error } = await supabase
     .from('articles')
-    .select('id, article_no, title, published_at')
+    .select(`${ARTICLE_REF_COLUMNS}, published_at`)
     .eq('is_published', true)
     .gte('published_at', since)
-    .lte('published_at', new Date().toISOString())
+    .lte('published_at', new Date(now).toISOString())
     .order('published_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(1000);
-  if (error) return new Response('News sitemap temporarily unavailable', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+  if (error) return new Response('News sitemap temporarily unavailable', { status: 503, headers: NO_STORE });
 
   const items = (data || [])
     .map((a) => `  <url>
@@ -25,7 +29,7 @@ export async function GET() {
     <news:news>
       <news:publication>
         <news:name>${xmlSafe(SITE_NAME)}</news:name>
-        <news:language>en</news:language>
+        <news:language>${originalLanguage(a)}</news:language>
       </news:publication>
       <news:publication_date>${new Date(a.published_at).toISOString()}</news:publication_date>
       <news:title>${xmlSafe(getDisplayText(a.title))}</news:title>
@@ -40,6 +44,7 @@ ${items}
 
   return new Response(xml, {
     headers: {
+      ...NO_STORE,
       'Content-Type': 'application/xml; charset=utf-8',
     },
   });
