@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { READER_EMAIL } from '@/lib/publication-contact';
+import { PRIVACY_CONTACT_NAME, PUBLISHER_ADDRESS, PUBLISHER_NAME, READER_EMAIL } from '@/lib/publication-contact';
 import { SITE_NAME } from '@/lib/seo';
 
 export const metadata: Metadata = {
@@ -32,8 +32,17 @@ export default function SiteInformation() {
       </section>
       <section id="data" className="space-y-2">
         <h2 className="font-serif text-2xl font-bold">Privacy and browser storage</h2>
-        <p>The newsletter form asks for an email address. The comment form asks for a display name, email address and comment text. The display name and comment can be shown publicly. The site may remember the email used for commenting in browser storage; you can clear that storage in your browser settings.</p>
-        <p>Some pages can embed third-party media or load third-party scripts. For information or a request about your data, email <a className="underline" href={emailLink}>{READER_EMAIL}</a>.</p>
+        <p>{PUBLISHER_NAME} operates {SITE_NAME}. Its public address is {PUBLISHER_ADDRESS}.</p>
+        <h3 className="pt-2 text-lg font-bold">Information we use and how long we retain it</h3>
+        <dl className="space-y-3">
+          <div><dt className="font-semibold">Newsletter</dt><dd>We use your email address to manage your subscription and send the newsletter. We retain it until you unsubscribe.</dd></div>
+          <div><dt className="font-semibold">Comments</dt><dd>We use your display name, email address and comment text to operate the comment feature. Your display name and comment can be shown publicly. We retain the comment record until the comment is deleted or the commenting service ends, whichever comes first.</dd></div>
+          <div><dt className="font-semibold">Reader inquiries</dt><dd>We use the email address and content you send to respond to your inquiry. We retain the inquiry record for one year after it is resolved.</dd></div>
+        </dl>
+        <h3 className="pt-2 text-lg font-bold">Browser storage and third-party resources</h3>
+        <p>The site may remember the email used for commenting in browser storage. You can clear it in your browser settings. The site can load third-party scripts or embedded media on some pages.</p>
+        <h3 className="pt-2 text-lg font-bold">Privacy contact</h3>
+        <p>For privacy questions or to request access, correction or deletion, contact {PRIVACY_CONTACT_NAME} at <a className="underline" href={emailLink}>{READER_EMAIL}</a>.</p>
       </section>
       <section id="accessibility" className="space-y-2">
         <h2 className="font-serif text-2xl font-bold">Accessibility feedback</h2>
